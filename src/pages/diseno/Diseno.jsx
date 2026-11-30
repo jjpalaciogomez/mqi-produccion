@@ -250,14 +250,19 @@ function MisProyectos(ctx) {
 function Proyectos(ctx) {
   const { d, hoy, gestor, listas, setModal, setOk, setError, recargar, accion } = ctx
   const [buscar, setBuscar] = useState('')
+  const [grupo, setGrupo] = useState('proceso') // 'proceso' | 'finalizados'
   const [fEstado, setFEstado] = useState('')
   const [fDis, setFDis] = useState('')
   const t = buscar.trim().toLowerCase()
-  const filas = d.ot
-    .filter((o) => !fEstado || (fEstado === '__activos' ? o.estado !== FIN : o.estado === fEstado))
+  const base = d.ot
     .filter((o) => !fDis || esMia(o, fDis))
     .filter((o) => !t || [o.numero, o.cliente, o.proyecto, o.comercial, o.disenador1, o.disenador2, o.linea].some((v) => String(v || '').toLowerCase().includes(t)))
-    .sort((a, b) => b.numero.localeCompare(a.numero, 'es', { numeric: true }))
+  const enProceso = base.filter((o) => o.estado !== FIN)
+  const finalizados = base.filter((o) => o.estado === FIN)
+  // En proceso: por prioridad y fecha de entrega (lo urgente arriba); finalizados: lo más reciente arriba
+  const filas = grupo === 'proceso'
+    ? enProceso.filter((o) => !fEstado || o.estado === fEstado).sort(ordenCola)
+    : finalizados.sort((a, b) => (b.fecha_cierre || b.f_ultimo_cambio || '').localeCompare(a.fecha_cierre || a.f_ultimo_cambio || '') || b.numero.localeCompare(a.numero, 'es', { numeric: true }))
   const eliminar = async (o) => {
     if (!window.confirm(`¿Eliminar ${o.numero} (${o.cliente} – ${o.proyecto})? Esto no se puede deshacer. Las horas registradas a esta OT se conservan.`)) return
     setError(''); setOk('')
@@ -266,12 +271,16 @@ function Proyectos(ctx) {
   return (
     <div>
       <div className="barra-horas">
+        <div className="segmentado">
+          <button className={grupo === 'proceso' ? 'sel' : ''} onClick={() => setGrupo('proceso')}>En proceso ({enProceso.length})</button>
+          <button className={grupo === 'finalizados' ? 'sel' : ''} onClick={() => setGrupo('finalizados')}>Finalizados ({finalizados.length})</button>
+        </div>
         <input type="search" placeholder="Buscar OT, cliente, proyecto…" value={buscar} onChange={(e) => setBuscar(e.target.value)} style={{ minWidth: 240 }} />
-        <select value={fEstado} onChange={(e) => setFEstado(e.target.value)}><option value="">Todos los estados</option><option value="__activos">Activos (sin finalizar)</option>{listas.estados.map((s) => <option key={s}>{s}</option>)}</select>
+        {grupo === 'proceso' && <select value={fEstado} onChange={(e) => setFEstado(e.target.value)}><option value="">Todos los estados</option>{listas.estados.filter((x) => x !== FIN).map((x) => <option key={x}>{x}</option>)}</select>}
         {gestor && <select value={fDis} onChange={(e) => setFDis(e.target.value)}><option value="">Todos los diseñadores</option>{listas.disenadores.map((n) => <option key={n} value={MAY(n)}>{n}</option>)}</select>}
-        <span className="tenue pequeño">{filas.length} OT</span>
         {accion}
       </div>
+      {t && !filas.length && (grupo === 'proceso' ? finalizados : enProceso).length > 0 && <p className="tenue pequeño">La búsqueda encontró {(grupo === 'proceso' ? finalizados : enProceso).length} OT en «{grupo === 'proceso' ? 'Finalizados' : 'En proceso'}».</p>}
       <TablaOT filas={filas} d={d} hoy={hoy} onFila={(o) => setModal({ tipo: 'ver', ot: o })}
         acciones={(o) => <>
           {puedeEditar(o, ctx) && <button className="btn-link" onClick={() => { setError(''); setModal({ tipo: 'editar', ot: o }) }}>✏</button>}
