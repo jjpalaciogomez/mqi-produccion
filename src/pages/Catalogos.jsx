@@ -37,7 +37,11 @@ const PERMISOS = {
   rrhh: ['Recursos Humanos', 'Pagos: Nómina quincenal, Pagos programados, Ausentismos, Vacaciones y Empleados'],
   contabilidad: ['Contabilidad', 'Pagos: Horas extra, Nómina, Programados, Ausentismos, Vacaciones, Informes, Causaciones y Empleados'],
   litografia: ['Litografía', 'Pagos: solo registra la Jornada de Litografía'],
+  disenador: ['Diseñador', 'Diseño: ve sus OT, cambia estado y fechas de diseño, registra sus horas y marca en qué está trabajando'],
+  planeador: ['Planeador de diseño', 'Diseño: como el diseñador, y además crea OT y asigna diseñadores'],
+  comercial: ['Comercial (diseño)', 'Diseño: crea OT y ve solo las suyas (sin estado ni fechas de diseño)'],
 }
+const DISENO = ['disenador', 'planeador', 'comercial']
 async function usuarios(body, reintento = true) {
   const { data, error } = await sb.functions.invoke('usuarios', { body })
   if (error && reintento && error.context?.status === 401) {
@@ -88,7 +92,7 @@ function Usuarios({ perfil }) {
       <Aviso>{error}</Aviso><Aviso tipo="ok">{ok}</Aviso>
       <p className="tenue">Cuentas para entrar a la app. El permiso decide qué puede ver y hacer cada una. Los operarios no necesitan usuario: registran desde la tablet de su área (se manejan en Personas).</p>
       <table className="tabla tabla-usuarios">
-        <thead><tr><th>Correo</th><th>Nombre</th><th>Permiso</th><th>Área (tablet)</th><th>Persona vinculada</th><th>Último ingreso</th><th /></tr></thead>
+        <thead><tr><th>Correo</th><th>Nombre</th><th>Permiso</th><th>Área (tablet)</th><th>Persona vinculada / nombre en Diseño</th><th>Último ingreso</th><th /></tr></thead>
         <tbody>{lista.map((u) => {
           const cambio = !!edit[u.id]
           const yo = u.id === perfil?.user_id
@@ -103,12 +107,14 @@ function Usuarios({ perfil }) {
               <td>{val(u, 'rol') === 'tablet'
                 ? <select value={val(u, 'area') || ''} onChange={(e) => setE(u, 'area', e.target.value)}><option value="">Todas</option>{AREAS.map((a) => <option key={a}>{a}</option>)}</select>
                 : <span className="tenue">—</span>}</td>
-              <td>{['admin', 'direccion'].includes(val(u, 'rol'))
+              <td>{DISENO.includes(val(u, 'rol'))
+                ? <input value={val(u, 'diseno_nombre') || ''} onChange={(e) => setE(u, 'diseno_nombre', e.target.value.toUpperCase())} placeholder="Como aparece en las OT, ej. JULIAN VILLA" />
+                : ['admin', 'direccion'].includes(val(u, 'rol'))
                 ? <select value={val(u, 'persona_id') || ''} onChange={(e) => setE(u, 'persona_id', e.target.value)}><option value="">—</option>{personas.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select>
                 : <span className="tenue">—</span>}</td>
               <td className="tenue pequeño">{u.ultimo_ingreso ? new Date(u.ultimo_ingreso).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }) : 'nunca'}</td>
               <td className="acciones-fila">
-                {cambio && <button className="btn btn-sm" disabled={ocupado} onClick={() => hacer(() => usuarios({ accion: 'permisos', id: u.id, rol: val(u, 'rol'), nombre: val(u, 'nombre'), area: val(u, 'area'), persona_id: val(u, 'persona_id') }), `Permisos de ${u.email} guardados. Se aplican la próxima vez que abra la app.`).then((b) => b && setEdit({ ...edit, [u.id]: undefined }))}>Guardar</button>}
+                {cambio && <button className="btn btn-sm" disabled={ocupado} onClick={() => hacer(() => usuarios({ accion: 'permisos', id: u.id, rol: val(u, 'rol'), nombre: val(u, 'nombre'), area: val(u, 'area'), persona_id: val(u, 'persona_id'), diseno_nombre: val(u, 'diseno_nombre') }), `Permisos de ${u.email} guardados. Se aplican la próxima vez que abra la app.`).then((b) => b && setEdit({ ...edit, [u.id]: undefined }))}>Guardar</button>}
                 <button className="btn-link" onClick={() => setClave({ u, password: '' })}>Contraseña</button>
                 {!yo && <button className="btn-link peligro" disabled={ocupado} onClick={() => {
                   if (!window.confirm(`¿Eliminar el usuario ${u.email}? Ya no podrá entrar a la app. Esto no borra OPs ni registros.`)) return
@@ -124,6 +130,7 @@ function Usuarios({ perfil }) {
         <label>Correo<input type="email" value={nuevo.email} onChange={(e) => setNuevo({ ...nuevo, email: e.target.value })} required autoComplete="off" /></label>
         <label>Nombre<input value={nuevo.nombre} onChange={(e) => setNuevo({ ...nuevo, nombre: e.target.value })} placeholder="Ej. Gerencia" /></label>
         <label>Permiso<select value={nuevo.rol} onChange={(e) => setNuevo({ ...nuevo, rol: e.target.value })}>{Object.entries(PERMISOS).map(([k, [t]]) => <option key={k} value={k}>{t}</option>)}</select></label>
+        {DISENO.includes(nuevo.rol) && <label>Nombre en Diseño<input value={nuevo.diseno_nombre || ''} onChange={(e) => setNuevo({ ...nuevo, diseno_nombre: e.target.value.toUpperCase() })} placeholder="Ej. JULIAN VILLA" /></label>}
         {nuevo.rol === 'tablet' && <label>Área<select value={nuevo.area} onChange={(e) => setNuevo({ ...nuevo, area: e.target.value })}>{AREAS.map((a) => <option key={a}>{a}</option>)}</select></label>}
         <label>Contraseña (mín. 8)<input type="password" value={nuevo.password} onChange={(e) => setNuevo({ ...nuevo, password: e.target.value })} required minLength={8} autoComplete="new-password" /></label>
         <button className="btn" disabled={ocupado}>Crear usuario</button>

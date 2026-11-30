@@ -17,6 +17,7 @@ import Pagos from './pages/pagos/Pagos.jsx'
 import ConfigNomina from './pages/pagos/ConfigNomina.jsx'
 import Verificacion from './pages/pagos/Verificacion.jsx'
 import { MODULOS } from './nomina/datos.js'
+import Diseno, { menuDiseno, VISTAS_DISENO } from './pages/diseno/Diseno.jsx'
 
 function useRuta() {
   const [h, setH] = useState(window.location.hash || '#/')
@@ -186,10 +187,13 @@ function Menu({ titulo, items, ruta }) {
 function Shell({ perfil, prueba }) {
   const ruta = useRuta()
   const gestor = ['admin', 'direccion'].includes(perfil.rol)
+  const soloDiseno = ['disenador', 'planeador', 'comercial'].includes(perfil.rol)
   const soloPagos = ['rrhh', 'contabilidad', 'litografia'].includes(perfil.rol)
+  const vistasDiseno = menuDiseno(perfil.rol)
+  const itemsDiseno = vistasDiseno.map((v, i) => [i === 0 ? '/diseno' : '/diseno/' + v, VISTAS_DISENO[v]])
   const modulos = modulosDe(perfil)
   const itemsPagos = MODULOS.filter(([m]) => modulos.includes(m)).map(([m, t]) => ['/pagos/' + m, t])
-  const itemsProd = soloPagos ? [] : perfil.rol === 'logistica' ? [['/', 'Logística']] : [
+  const itemsProd = soloPagos || soloDiseno ? [] : perfil.rol === 'logistica' ? [['/', 'Logística']] : [
     ['/', 'Tablero de planta'], ['/programacion', 'Programación'],
     ...(gestor ? [['/logistica', 'Logística'], ['/horas', 'Horas del personal'], ['/indicadores', 'Indicadores']] : []),
   ]
@@ -198,7 +202,12 @@ function Shell({ perfil, prueba }) {
   let pagina
   const m = ruta.match(/^\/op\/([0-9a-f-]+)/)
   const mp = ruta.match(/^\/pagos\/(\w+)/)
-  if (mp && modulos.includes(mp[1])) pagina = <Pagos key={mp[1]} modulo={mp[1]} perfil={perfil} modulos={modulos} />
+  const md = ruta.match(/^\/diseno(?:\/(\w+))?/)
+  if (md && vistasDiseno.length) {
+    const v = md[1] && vistasDiseno.includes(md[1]) ? md[1] : vistasDiseno[0]
+    pagina = <Diseno key={v} vista={v} perfil={perfil} />
+  } else if (soloDiseno) pagina = <Diseno key={vistasDiseno[0]} vista={vistasDiseno[0]} perfil={perfil} />
+  else if (mp && modulos.includes(mp[1])) pagina = <Pagos key={mp[1]} modulo={mp[1]} perfil={perfil} modulos={modulos} />
   else if (soloPagos) pagina = itemsPagos.length ? <Pagos key={itemsPagos[0][0]} modulo={itemsPagos[0][0].split('/')[2]} perfil={perfil} modulos={modulos} /> : <p>Sin módulos asignados.</p>
   else if (ruta === '/config/nomina' && gestor) pagina = <ConfigNomina perfil={perfil} />
   else if (ruta === '/config/verificacion' && gestor) pagina = <Verificacion />
@@ -216,10 +225,11 @@ function Shell({ perfil, prueba }) {
   return (
     <div className="shell">
       <header className="barra-sup">
-        <div className="marca"><img src="./logo-mqi.png" alt="MQI" className="logo" /><span>{soloPagos ? 'Pagos' : 'Producción'}</span></div>
+        <div className="marca"><img src="./logo-mqi.png" alt="MQI" className="logo" /><span>{soloPagos ? 'Pagos' : soloDiseno ? 'Diseño' : 'Producción'}</span></div>
         <nav>
           <Menu titulo="Producción" items={itemsProd} ruta={ruta} />
           <Menu titulo="Pagos" items={itemsPagos} ruta={ruta} />
+          <Menu titulo="Diseño" items={itemsDiseno} ruta={ruta} />
           <Menu titulo="Configuración" items={itemsConfig} ruta={ruta} />
         </nav>
         <div className="usuario">
@@ -234,4 +244,4 @@ function Shell({ perfil, prueba }) {
   )
 }
 
-const ROLES = { admin: 'Administrador', direccion: 'Administrador', consulta: 'Consulta', tablet: 'Tablet', logistica: 'Logística', conductor: 'Conductor', rrhh: 'Recursos Humanos', contabilidad: 'Contabilidad', litografia: 'Litografía' }
+const ROLES = { admin: 'Administrador', direccion: 'Administrador', consulta: 'Consulta', tablet: 'Tablet', logistica: 'Logística', conductor: 'Conductor', rrhh: 'Recursos Humanos', contabilidad: 'Contabilidad', litografia: 'Litografía', disenador: 'Diseño', planeador: 'Diseño (planeador)', comercial: 'Comercial' }
