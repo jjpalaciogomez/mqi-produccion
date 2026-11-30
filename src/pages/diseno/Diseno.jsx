@@ -100,7 +100,8 @@ export default function Diseno({ vista, perfil }) {
   const d = gestor ? d0 : {
     ...d0,
     ot: d0.ot.filter((o) => (rol === 'comercial' ? MAY(o.comercial) === yo : esMia(o, yo))),
-    horas: d0.horas.filter((h) => MAY(h.disenador) === yo),
+    // Planeador: las horas de todos (como en la hoja). Diseñador/Comercial: las de sus OT (para el detalle); en "Horas" el diseñador ve solo las suyas
+    horas: rol === 'planeador' ? d0.horas : d0.horas.filter((h) => MAY(h.disenador) === yo || d0.ot.some((o) => o.numero === h.ot && (rol === 'comercial' ? MAY(o.comercial) === yo : esMia(o, yo)))),
   }
   if (!gestor && !yo) return <Aviso>Tu usuario no está enlazado a tu persona de Diseño. Pide al Administrador que lo enlace en Configuración → Catálogos y usuarios.</Aviso>
 
@@ -125,7 +126,7 @@ export default function Diseno({ vista, perfil }) {
       {modal?.tipo === 'nueva' && <ModalOT {...ctx} error={error} onClose={() => setModal(null)} />}
       {modal?.tipo === 'editar' && <ModalOT {...ctx} error={error} ot={modal.ot} onClose={() => setModal(null)} />}
       {modal?.tipo === 'ver' && <ModalDetalle {...ctx} ot={modal.ot} onClose={() => setModal(null)} />}
-      {modal?.tipo === 'horas' && <ModalHoras {...ctx} error={error} ot={modal.ot} onClose={() => setModal(null)} />}
+      {modal?.tipo === 'horas' && <ModalHoras {...ctx} error={error} ot={modal.ot} crono={modal.crono} onClose={() => setModal(null)} />}
     </div>
   )
 }
@@ -146,6 +147,7 @@ function Tablero({ d, hoy, listas, setModal }) {
   const est = Object.fromEntries(d.estado.map((e) => [MAY(e.disenador), e]))
   const equipo = [...new Set([...listas.disenadores.map(MAY)])]
   const ver = (o) => setModal({ tipo: 'ver', ot: o })
+  const ahora = useAhora(d.estado.some((e) => e.crono_inicio))
   return (
     <div>
       <div className="kpis">
@@ -166,7 +168,8 @@ function Tablero({ d, hoy, listas, setModal }) {
                 <div><b>{n}</b> <span className="tenue pequeño">· {carga} activos</span></div>
                 <div className="pequeño">{e?.ot_activa
                   ? <>{o ? <button className="btn-link" style={{ padding: 0 }} onClick={() => ver(o)}>{e.ot_activa}</button> : e.ot_activa} {o ? `· ${o.cliente} – ${o.proyecto}` : ''}</>
-                  : <span className="tenue">En pausa / sin OT activa</span>}</div>
+                  : <span className="tenue">En pausa / sin OT activa</span>}
+                  {e?.ot_activa && e?.crono_inicio && <> · <span className="dis-crono-mini">⏱ {fmtCrono(ahora - new Date(e.crono_inicio).getTime())}</span></>}</div>
                 <div className="tenue pequeño">{e?.actualizado ? `Actualizado ${new Date(e.actualizado).toLocaleString('es-CO', { timeZone: 'America/Bogota', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : 'Nunca actualizado'}
                   {e?.actualizado && !deHoy && <> · <Badge tone="warn">sin actualizar hoy</Badge></>}</div>
               </div>
@@ -213,39 +216,79 @@ function TablaOT({ filas: crudas, d, hoy, onFila, acciones, sinOrden }) {
 }
 
 // ---------- Mis proyectos (diseñador / planeador) ----------
+const fmtCrono = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60].map((x) => String(x).padStart(2, '0')).join(':') }
+// Horas del cronómetro redondeadas al cuarto de hora (mínimo 0,25 h)
+const horasCrono = (ms) => Math.max(0.25, Math.round(ms / 900000) / 4)
+function useAhora(activo) {
+  const [ahora, setAhora] = useState(Date.now())
+  useEffect(() => { if (!activo) return; const t = setInterval(() => setAhora(Date.now()), 1000); return () => clearInterval(t) }, [activo])
+  return ahora
+}
+
 function MisProyectos(ctx) {
   const { d, hoy, yo, setModal, setOk, setError, recargar, accion } = ctx
   const mias = activos(d.ot).filter((o) => esMia(o, yo)).sort(ordenCola)
   const actual = d.estado.find((e) => MAY(e.disenador) === yo)
+  const corriendo = !!actual?.crono_inicio && !!actual?.ot_activa
+  const ahora = useAhora(corriendo)
   const [sel, setSel] = useState(actual?.ot_activa || '')
   useEffect(() => { setSel(actual?.ot_activa || '') }, [actual?.ot_activa])
   const mes = mesDe(hoy)
   const horasMes = d.horas.filter((h) => MAY(h.disenador) === yo && mesDe(h.fecha) === mes).reduce((s, h) => s + Number(h.horas), 0)
-  const fijar = async (ot) => {
+  const otActiva = actual?.ot_activa ? d.ot.find((o) => o.numero === actual.ot_activa) : null
+  const ms = corriendo ? ahora - new Date(actual.crono_inicio).getTime() : 0
+  const guardarEstado = async (cambios, txt) => {
     setError(''); setOk('')
-    try {
-      await q(sb.from('diseno_estado_hoy').upsert({ disenador: yo, ot_activa: ot || null, actualizado: new Date().toISOString() }))
-      setOk(ot ? `Listo: estás trabajando en ${ot}.` : 'Quedaste en pausa.'); recargar()
-    } catch (e) { setError(e.message) }
+    try { await q(sb.from('diseno_estado_hoy').upsert({ disenador: yo, actualizado: new Date().toISOString(), ...cambios })); if (txt) setOk(txt); recargar() } catch (e) { setError(e.message) }
+  }
+  // Iniciar el cronómetro en una OT (queda también como "estoy trabajando en")
+  const iniciar = (ot) => {
+    if (!ot) return setError('Selecciona primero la OT en la que vas a trabajar.')
+    if (corriendo) return setError(`El cronómetro está corriendo en ${actual.ot_activa}. Detenlo primero para registrar ese tiempo.`)
+    guardarEstado({ ot_activa: ot, crono_inicio: new Date().toISOString() }, `⏱ Cronómetro iniciado en ${ot}.`)
+  }
+  // Detener: abre el registro de horas con el tiempo del cronómetro (se puede ajustar antes de guardar)
+  const detener = () => {
+    const o = otActiva || { numero: actual.ot_activa }
+    setError(''); setModal({ tipo: 'horas', ot: o, crono: { horas: horasCrono(ms), ms } })
+  }
+  const descartar = () => {
+    if (!window.confirm(`¿Descartar ${fmtCrono(ms)} del cronómetro sin registrarlas?`)) return
+    guardarEstado({ crono_inicio: null }, 'Cronómetro descartado.')
   }
   return (
     <div>
-      <div className="kpis">
-        <div className="kpi"><span>Mis proyectos activos</span><b>{mias.length}</b></div>
-        <div className="kpi"><span>Mis horas en {nombreMes(mes)}</span><b>{num(horasMes, 1)}</b></div>
-        <div className="kpi dis-ahora">
-          <span>¿En qué estás trabajando ahora?</span>
-          <div className="barra-horas" style={{ margin: 0 }}>
-            <select value={sel} onChange={(e) => setSel(e.target.value)}><option value="">—</option>{mias.map((o) => <option key={o.numero} value={o.numero}>{o.numero} · {o.cliente} – {o.proyecto}</option>)}</select>
-            <button className="btn btn-sm" disabled={!sel} onClick={() => fijar(sel)}>Actualizar</button>
-            <button className="btn btn-sec btn-sm" onClick={() => fijar('')}>— Pausar</button>
-          </div>
-          <small className="tenue">{actual?.actualizado ? `Último cambio: ${new Date(actual.actualizado).toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'short', timeStyle: 'short' })}${actual.ot_activa ? ' · ' + actual.ot_activa : ' · en pausa'}` : 'Aún no has marcado nada.'}</small>
+      <p className="tenue" style={{ marginTop: -4 }}>Actualiza tu OT activa y gestiona tus pendientes</p>
+      <div className="tarjeta dis-trabajo">
+        <div className="dis-trabajo-tit">🟢 Estoy trabajando ahora en:</div>
+        {actual?.ot_activa
+          ? <div className="dis-activa">
+              <div><div className="dis-activa-ot">{actual.ot_activa}</div><div className="tenue">{otActiva ? `${otActiva.proyecto} · ${otActiva.cliente}` : ''}</div></div>
+              {corriendo
+                ? <div className="dis-crono"><span className="dis-crono-reloj">⏱ {fmtCrono(ms)}</span><small className="tenue">desde las {new Date(actual.crono_inicio).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit' })}</small>
+                    {ms > 10 * 3600000 && <small className="mal-txt">Lleva más de 10 horas: ¿olvidaste detenerlo?</small>}</div>
+                : <div style={{ marginLeft: 'auto', textAlign: 'right' }}><div className="tenue pequeño">Actualizado</div><b className="pequeño">{actual.actualizado ? new Date(actual.actualizado).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit' }) : ''}</b></div>}
+            </div>
+          : <div className="tenue" style={{ fontStyle: 'italic', margin: '4px 0 10px' }}>Sin proyecto activo. Selecciona abajo la OT en que estás trabajando.</div>}
+        <div className="barra-horas" style={{ margin: 0 }}>
+          <select value={sel} disabled={corriendo} onChange={(e) => setSel(e.target.value)} style={{ flex: 1, minWidth: 220 }}>
+            <option value="">— Selecciona la OT en que estás —</option>{mias.map((o) => <option key={o.numero} value={o.numero}>{o.numero} — {o.proyecto}</option>)}</select>
+          {corriendo
+            ? <><button className="btn btn-ok btn-sm" onClick={detener}>⏹ Detener y registrar</button><button className="btn-link peligro" onClick={descartar}>Descartar</button></>
+            : <><button className="btn btn-ok btn-sm" disabled={!sel} onClick={() => iniciar(sel)}>▶ Iniciar cronómetro</button>
+                <button className="btn btn-sm" disabled={!sel} onClick={() => guardarEstado({ ot_activa: sel, crono_inicio: null }, `✅ Trabajando en ${sel}`)}>Actualizar</button>
+                <button className="btn btn-sec btn-sm" onClick={() => guardarEstado({ ot_activa: null, crono_inicio: null }, '✅ Sin proyecto activo')}>— Pausar</button></>}
         </div>
       </div>
-      <div className="barra-horas"><h3 style={{ margin: 0 }}>Mis OT activas</h3>{accion}</div>
+      <div className="dis-mihoras">
+        <span>⏱ Mis horas este mes:</span><b>{num(horasMes, 1)} hrs</b>
+        <button className="btn btn-sec btn-sm" onClick={() => { setError(''); setModal({ tipo: 'horas' }) }}>+ Registrar horas</button>
+        {accion}
+      </div>
+      <h3 style={{ margin: '14px 0 6px' }}>📋 Mis proyectos pendientes</h3>
       <TablaOT filas={mias} d={d} hoy={hoy} sinOrden onFila={(o) => setModal({ tipo: 'ver', ot: o })}
         acciones={(o) => <>
+          {!corriendo && <button className="btn-link" title="Iniciar el cronómetro en esta OT" onClick={() => iniciar(o.numero)}>▶</button>}
           <button className="btn-link" onClick={() => { setError(''); setModal({ tipo: 'editar', ot: o }) }}>✏ Editar</button>
           <button className="btn-link" onClick={() => { setError(''); setModal({ tipo: 'horas', ot: o }) }}>⏱ Horas</button>
         </>} />
@@ -288,6 +331,7 @@ function Proyectos(ctx) {
         {accion}
       </div>
       {t && !filas.length && (grupo === 'proceso' ? finalizados : enProceso).length > 0 && <p className="tenue pequeño">La búsqueda encontró {(grupo === 'proceso' ? finalizados : enProceso).length} OT en «{grupo === 'proceso' ? 'Finalizados' : 'En proceso'}».</p>}
+      {!gestor && <div className="aviso-consulta">📌 {ctx.rol === 'comercial' ? `Mostrando solo tus proyectos (Comercial: ${ctx.yo})` : `Mostrando solo tus OTs asignadas (${ctx.yo})`}</div>}
       <TablaOT filas={filas} d={d} hoy={hoy} onFila={(o) => setModal({ tipo: 'ver', ot: o })}
         acciones={(o) => <>
           {puedeEditar(o, ctx) && <button className="btn-link" onClick={() => { setError(''); setModal({ tipo: 'editar', ot: o }) }}>✏</button>}
@@ -303,13 +347,13 @@ const VACIA = { cliente: '', proyecto: '', linea: '', prioridad: 'Media', f_entr
 function ModalOT({ ot, rol, gestor, yo, hoy, listas, error, setError, setOk, recargar, onClose }) {
   const nueva = !ot
   const [f, setF] = useState(() => nueva
-    ? { ...VACIA, fecha_ingreso: hoy, ...(rol === 'comercial' ? { comercial: yo } : {}), ...(rol === 'planeador' ? { disenador1: yo } : {}) }
+    ? { ...VACIA, prioridad: 'Alta', fecha_ingreso: hoy, ...(rol === 'comercial' ? { comercial: yo } : {}), ...(rol === 'planeador' ? { disenador1: yo } : {}) }
     : Object.fromEntries(Object.keys({ ...VACIA, fecha_ingreso: '' }).map((k) => [k, ot[k] ?? ''])))
   const [enviando, setEnviando] = useState(false)
   const bloq = (k) => {
     if (gestor) return false
     if (nueva) return rol === 'comercial' ? ['f_inicio', 'f_entrega_prometida', 'estado', 'fecha_cierre', 'comercial'].includes(k) : ['fecha_cierre'].includes(k)
-    return k === 'fecha_ingreso' || (BLOQUEADOS[rol] || []).includes(k)
+    return (k === 'fecha_ingreso' && rol !== 'comercial') || (BLOQUEADOS[rol] || []).includes(k)
   }
   const oculto = (k) => !gestor && nueva && rol === 'comercial' && ['f_inicio', 'f_entrega_prometida', 'estado', 'fecha_cierre'].includes(k)
   const conActual = (lista, v) => (v && !lista.map(MAY).includes(MAY(v)) ? [...lista, v] : lista)
@@ -329,7 +373,7 @@ function ModalOT({ ot, rol, gestor, yo, hoy, listas, error, setError, setOk, rec
       } else {
         const cambios = {}
         for (const k of Object.keys(VACIA)) if (!bloq(k) && (f[k] || '') !== (ot[k] ?? '')) cambios[k] = f[k] === '' ? null : f[k]
-        if (gestor && f.fecha_ingreso && f.fecha_ingreso !== ot.fecha_ingreso) cambios.fecha_ingreso = f.fecha_ingreso
+        if ((gestor || rol === 'comercial') && f.fecha_ingreso && f.fecha_ingreso !== ot.fecha_ingreso) cambios.fecha_ingreso = f.fecha_ingreso
         if (Object.keys(cambios).length) await q(sb.from('diseno_ot').update(cambios).eq('numero', ot.numero))
         setOk(`${ot.numero} actualizada.`)
       }
@@ -395,8 +439,8 @@ function ModalDetalle({ ot, d, hoy, gestor, setModal, ...ctx }) {
 }
 
 // ---------- Registrar horas ----------
-function ModalHoras({ ot, d, hoy, gestor, yo, listas, error, setError, setOk, recargar, onClose }) {
-  const [f, setF] = useState({ fecha: hoy, ot: ot?.numero || '', disenador: gestor ? (ot?.disenador1 || '') : yo, horas: '', observaciones: '' })
+function ModalHoras({ ot, crono, d, hoy, gestor, yo, listas, error, setError, setOk, recargar, onClose }) {
+  const [f, setF] = useState({ fecha: hoy, ot: ot?.numero || '', disenador: gestor && !crono ? (ot?.disenador1 || '') : yo, horas: crono ? String(crono.horas) : '', observaciones: '' })
   const [enviando, setEnviando] = useState(false)
   const opciones = useMemo(() => {
     const vis = gestor ? d.ot : d.ot.filter((o) => esMia(o, yo))
@@ -407,26 +451,29 @@ function ModalHoras({ ot, d, hoy, gestor, yo, listas, error, setError, setOk, re
     const h = Number(String(f.horas).replace(',', '.'))
     if (!f.ot) return setError('Elige la OT.')
     if (!f.disenador) return setError('Elige el diseñador.')
-    if (!(h > 0) || h > 24) return setError('Las horas deben ser un número mayor a 0 (máximo 24).')
+    if (!(h > 0) || h > 16) return setError('Las horas deben ser un número mayor a 0 (máximo 16 por registro).')
     setEnviando(true)
     try {
       await q(sb.from('diseno_horas').insert({ fecha: f.fecha, ot: f.ot, disenador: MAY(f.disenador), horas: h, observaciones: f.observaciones.trim() || null }))
-      setOk(`${num(h, 2)} h registradas a ${f.ot}.`); onClose(); recargar()
+      // Al registrar el tiempo del cronómetro, se detiene y queda en pausa
+      if (crono) await q(sb.from('diseno_estado_hoy').upsert({ disenador: yo, ot_activa: null, crono_inicio: null, actualizado: new Date().toISOString() }))
+      setOk(`✅ ${num(h, 2)} h registradas en ${f.ot}.`); onClose(); recargar()
     } catch (err) { setError(err.message) } finally { setEnviando(false) }
   }
   return (
-    <Modal titulo="Registrar horas" onClose={onClose} ancho={620}>
+    <Modal titulo="⏱ Registrar horas" onClose={onClose} ancho={620}>
       <form onSubmit={guardar}>
+        {crono && <p className="aviso-consulta" style={{ marginTop: 0 }}>Cronómetro: {fmtCrono(crono.ms)} → {num(crono.horas, 2)} h (redondeado al cuarto de hora). Puedes ajustarlo antes de guardar; si cancelas, el cronómetro sigue corriendo.</p>}
         <div className="fila3">
           <label>Fecha<input type="date" value={f.fecha} max={hoy} onChange={(e) => setF({ ...f, fecha: e.target.value })} required /></label>
           <label>Diseñador{gestor
             ? <select value={f.disenador} onChange={(e) => setF({ ...f, disenador: e.target.value })}><option value="">—</option>{listas.disenadores.map((n) => <option key={n}>{n}</option>)}</select>
             : <input value={yo} disabled />}</label>
-          <label>Horas<input type="number" step="0.25" min="0.25" max="24" value={f.horas} onChange={(e) => setF({ ...f, horas: e.target.value })} required autoFocus /></label>
+          <label>Horas trabajadas<input type="number" step="any" min="0.1" max="16" placeholder="Ej: 3.5" value={f.horas} onChange={(e) => setF({ ...f, horas: e.target.value })} required autoFocus /></label>
         </div>
-        <label style={{ display: 'block', marginTop: 10 }}>OT<select value={f.ot} onChange={(e) => setF({ ...f, ot: e.target.value })} style={{ width: '100%' }}>
+        <label style={{ display: 'block', marginTop: 10 }}>Número OT<select value={f.ot} disabled={!!crono} onChange={(e) => setF({ ...f, ot: e.target.value })} style={{ width: '100%' }}>
           <option value="">—</option>{opciones.map((o) => <option key={o.numero} value={o.numero}>{o.numero} · {o.cliente} – {o.proyecto}{o.estado === FIN ? ' (finalizada)' : ''}</option>)}</select></label>
-        <label style={{ display: 'block', marginTop: 10 }}>Observaciones<input value={f.observaciones} onChange={(e) => setF({ ...f, observaciones: e.target.value })} style={{ width: '100%' }} /></label>
+        <label style={{ display: 'block', marginTop: 10 }}>Observación (¿qué hiciste?)<textarea rows={2} placeholder="Describe brevemente el trabajo..." value={f.observaciones} onChange={(e) => setF({ ...f, observaciones: e.target.value })} style={{ width: '100%' }} /></label>
         <Aviso>{error}</Aviso>
         <div className="acciones"><button type="button" className="btn btn-sec" onClick={onClose}>Cancelar</button><button className="btn btn-ok" disabled={enviando}>{enviando ? 'Guardando…' : 'Registrar'}</button></div>
       </form>
@@ -435,15 +482,15 @@ function ModalHoras({ ot, d, hoy, gestor, yo, listas, error, setError, setOk, re
 }
 
 // ---------- Horas ----------
-function Horas({ d, hoy, gestor, yo, listas, setModal, setOk, setError, recargar }) {
+function Horas({ d, hoy, rol, gestor, yo, listas, setModal, setOk, setError, recargar }) {
   const mesHoy = mesDe(hoy)
   const meses = [...new Set([mesHoy, ...d.horas.map((h) => mesDe(h.fecha))])].filter(Boolean).sort().reverse()
-  const [mes, setMes] = useState(mesHoy)
+  const [mes, setMes] = useState('')
   const [fDis, setFDis] = useState('')
   const { ordenar, th } = useOrden()
   const porOT = Object.fromEntries(d.ot.map((o) => [o.numero, o]))
   const tarifa = (n) => d.tarifas[MAY(n)] || 0
-  const base = d.horas.filter((h) => !fDis || MAY(h.disenador) === fDis)
+  const base = d.horas.filter((h) => (rol !== 'disenador' || MAY(h.disenador) === yo) && (!fDis || MAY(h.disenador) === fDis))
   const delMes = base.filter((h) => !mes || mesDe(h.fecha) === mes)
   const suma = (xs) => xs.reduce((s, h) => s + Number(h.horas), 0)
   const costo = (xs) => xs.reduce((s, h) => s + Number(h.horas) * tarifa(h.disenador), 0)
@@ -457,9 +504,10 @@ function Horas({ d, hoy, gestor, yo, listas, setModal, setOk, setError, recargar
   return (
     <div>
       <div className="kpis">
-        <div className="kpi"><span>Horas {mes ? nombreMes(mes) : 'todos los meses'}</span><b>{num(suma(delMes), 1)}</b></div>
-        <div className="kpi"><span>Horas histórico</span><b>{num(suma(base), 1)}</b></div>
-        {gestor && <div className="kpi"><span>Costo {mes ? nombreMes(mes) : 'total'}</span><b>{pesos(costo(delMes))}</b></div>}
+        <div className="kpi"><span>Este mes</span><b>{num(suma(base.filter((h) => mesDe(h.fecha) === mesHoy)), 1)} <small>horas</small></b></div>
+        <div className="kpi"><span>Histórico</span><b>{num(suma(base), 1)} <small>horas</small></b></div>
+        {gestor && <div className="kpi"><span>Costo mes</span><b>{pesos(costo(base.filter((h) => mesDe(h.fecha) === mesHoy)))}</b></div>}
+        {mes && <div className="kpi"><span>{nombreMes(mes)}</span><b>{num(suma(delMes), 1)} <small>horas</small></b></div>}
       </div>
       <div className="barra-horas">
         <select value={mes} onChange={(e) => setMes(e.target.value)}><option value="">Todos los meses</option>{meses.map((m) => <option key={m} value={m}>{nombreMes(m)}</option>)}</select>

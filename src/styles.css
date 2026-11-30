@@ -799,3 +799,16 @@ fieldset:disabled .tabla-jornada input, fieldset:disabled .tabla-jornada select 
 .diseno textarea { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid #c9ced6; width: 100%; box-sizing: border-box; }
 .diseno .modal input:disabled, .diseno .modal select:disabled, .diseno .modal textarea:disabled { background: #f1f3f6; color: #6b7280; cursor: not-allowed; }
 .sub-form { font-size: 14px; margin: 16px 0 8px; padding-top: 10px; border-top: 1px solid var(--linea); }
+/* Diseño: Mis proyectos (como la hoja) y cronómetro */
+.dis-trabajo { padding: 12px 14px; margin-bottom: 10px; }
+.dis-trabajo-tit { font-size: 11px; font-weight: 700; color: var(--tenue); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 8px; }
+.dis-activa { display: flex; align-items: center; gap: 12px; background: #eef8f1; border: 1px solid #cfe9d8; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+.dis-activa-ot { font-size: 18px; font-weight: 800; }
+.dis-crono { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.dis-crono-reloj { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 24px; font-weight: 700; color: #1d6b3d; }
+.dis-mihoras { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff4e5; border: 1px solid #f6d9ae; border-radius: 10px; padding: 8px 12px; }
+.dis-mihoras span { font-size: 12.5px; font-weight: 700; color: #a15c00; }
+.dis-mihoras b { font-size: 18px; color: #a15c00; }
+.dis-mihoras .empuja { margin-left: auto; }
+.dis-persona .dis-crono-mini { font-family: ui-monospace, Menlo, monospace; font-weight: 700; color: #1d6b3d; }
+.kpi b small { font-size: 12px; font-weight: 600; color: var(--tenue); }
