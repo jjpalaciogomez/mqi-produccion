@@ -5,20 +5,19 @@ import { BotonAyuda } from '../ayuda.jsx'
 import { ETIQUETA_MEDIDA, pasosPrincipales, textoMedidas } from '../estandar.js'
 
 const AREAS = ['METAL', 'MADERA', 'ACRILICO', 'GRAN FORMATO', 'PINTURA', 'INSTALACION']
-const ROLES = { operario: 'Operario', direccion: 'Dirección', consulta: 'Consulta', admin: 'Administrador' }
 
 export default function Catalogos({ perfil }) {
-  const [tab, setTab] = useState('personas')
+  const [tab, setTab] = useState(perfil?.rol === 'admin' ? 'usuarios' : 'productos')
   return (
     <div>
       <div className="titulo-pagina"><h1>Configuraciones</h1><BotonAyuda clave="catalogos" rol={perfil?.rol} /></div>
       <div className="segmentado pestañas">
-        {[...(perfil?.rol === 'admin' ? [['usuarios', 'Usuarios']] : []), ['personas', 'Personas'], ['productos', 'Productos y rutas'], ['procesos', 'Procesos'], ['dificultad', 'Dificultad'], ['real', 'Estándar real']].map(([k, t]) => (
+        {[...(perfil?.rol === 'admin' ? [['usuarios', 'Usuarios']] : []), ['productos', 'Productos y rutas'], ['procesos', 'Procesos'], ['dificultad', 'Dificultad'], ['real', 'Estándar real'], ['lineas', 'Líneas de diseño']].map(([k, t]) => (
           <button key={k} className={tab === k ? 'sel' : ''} onClick={() => setTab(k)}>{t}</button>
         ))}
       </div>
       {tab === 'usuarios' && <Usuarios perfil={perfil} />}
-      {tab === 'personas' && <Personas />}
+      {tab === 'lineas' && <LineasDiseno />}
       {tab === 'productos' && <Productos />}
       {tab === 'procesos' && <Procesos />}
       {tab === 'dificultad' && <Dificultad />}
@@ -42,6 +41,8 @@ const PERMISOS = {
   comercial: ['Comercial (diseño)', 'Diseño: crea OT y ve solo las suyas (sin estado ni fechas de diseño)'],
 }
 const DISENO = ['disenador', 'planeador', 'comercial']
+// Diseñadores y planeadores se enlazan a un diseñador; comerciales a un comercial (Configuración → Empleados)
+const personasDiseno = (personas, rol) => personas.filter((p) => p.rol_diseno === (rol === 'comercial' ? 'comercial' : 'disenador'))
 async function usuarios(body, reintento = true) {
   const { data, error } = await sb.functions.invoke('usuarios', { body })
   if (error && reintento && error.context?.status === 401) {
@@ -70,7 +71,7 @@ function Usuarios({ perfil }) {
   const [ocupado, setOcupado] = useState(false)
   const cargar = useCallback(async () => {
     try {
-      const [u, p] = await Promise.all([usuarios({ accion: 'listar' }), q(sb.from('personas').select('id, nombre, area').eq('activo', true).order('nombre'))])
+      const [u, p] = await Promise.all([usuarios({ accion: 'listar' }), q(sb.from('personas').select('id, nombre, area, rol, rol_diseno').eq('activo', true).order('nombre'))])
       setLista(u.sort((a, b) => String(a.email).localeCompare(String(b.email)))); setPersonas(p); setError('')
     } catch (e) { setError(e.message) }
   }, [])
@@ -90,9 +91,9 @@ function Usuarios({ perfil }) {
   return (
     <div>
       <Aviso>{error}</Aviso><Aviso tipo="ok">{ok}</Aviso>
-      <p className="tenue">Cuentas para entrar a la app. El permiso decide qué puede ver y hacer cada una. Los operarios no necesitan usuario: registran desde la tablet de su área (se manejan en Personas).</p>
+      <p className="tenue">Cuentas para entrar a la app. El permiso decide qué puede ver y hacer cada una. Los operarios no necesitan usuario: registran desde la tablet de su área (se configura en Configuración → Empleados).</p>
       <table className="tabla tabla-usuarios">
-        <thead><tr><th>Correo</th><th>Nombre</th><th>Permiso</th><th>Área (tablet)</th><th>Persona vinculada / nombre en Diseño</th><th>Último ingreso</th><th /></tr></thead>
+        <thead><tr><th>Correo</th><th>Nombre</th><th>Permiso</th><th>Área (tablet)</th><th>Persona vinculada</th><th>Último ingreso</th><th /></tr></thead>
         <tbody>{lista.map((u) => {
           const cambio = !!edit[u.id]
           const yo = u.id === perfil?.user_id
@@ -108,13 +109,13 @@ function Usuarios({ perfil }) {
                 ? <select value={val(u, 'area') || ''} onChange={(e) => setE(u, 'area', e.target.value)}><option value="">Todas</option>{AREAS.map((a) => <option key={a}>{a}</option>)}</select>
                 : <span className="tenue">—</span>}</td>
               <td>{DISENO.includes(val(u, 'rol'))
-                ? <input value={val(u, 'diseno_nombre') || ''} onChange={(e) => setE(u, 'diseno_nombre', e.target.value.toUpperCase())} placeholder="Como aparece en las OT, ej. JULIAN VILLA" />
+                ? <select value={val(u, 'persona_id') || ''} onChange={(e) => setE(u, 'persona_id', e.target.value)}><option value="">— elige la persona —</option>{personasDiseno(personas, val(u, 'rol')).map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select>
                 : ['admin', 'direccion'].includes(val(u, 'rol'))
                 ? <select value={val(u, 'persona_id') || ''} onChange={(e) => setE(u, 'persona_id', e.target.value)}><option value="">—</option>{personas.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select>
                 : <span className="tenue">—</span>}</td>
               <td className="tenue pequeño">{u.ultimo_ingreso ? new Date(u.ultimo_ingreso).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }) : 'nunca'}</td>
               <td className="acciones-fila">
-                {cambio && <button className="btn btn-sm" disabled={ocupado} onClick={() => hacer(() => usuarios({ accion: 'permisos', id: u.id, rol: val(u, 'rol'), nombre: val(u, 'nombre'), area: val(u, 'area'), persona_id: val(u, 'persona_id'), diseno_nombre: val(u, 'diseno_nombre') }), `Permisos de ${u.email} guardados. Se aplican la próxima vez que abra la app.`).then((b) => b && setEdit({ ...edit, [u.id]: undefined }))}>Guardar</button>}
+                {cambio && <button className="btn btn-sm" disabled={ocupado} onClick={() => hacer(() => usuarios({ accion: 'permisos', id: u.id, rol: val(u, 'rol'), nombre: val(u, 'nombre'), area: val(u, 'area'), persona_id: val(u, 'persona_id'), diseno_nombre: null }), `Permisos de ${u.email} guardados. Se aplican la próxima vez que abra la app.`).then((b) => b && setEdit({ ...edit, [u.id]: undefined }))}>Guardar</button>}
                 <button className="btn-link" onClick={() => setClave({ u, password: '' })}>Contraseña</button>
                 {!yo && <button className="btn-link peligro" disabled={ocupado} onClick={() => {
                   if (!window.confirm(`¿Eliminar el usuario ${u.email}? Ya no podrá entrar a la app. Esto no borra OPs ni registros.`)) return
@@ -130,7 +131,7 @@ function Usuarios({ perfil }) {
         <label>Correo<input type="email" value={nuevo.email} onChange={(e) => setNuevo({ ...nuevo, email: e.target.value })} required autoComplete="off" /></label>
         <label>Nombre<input value={nuevo.nombre} onChange={(e) => setNuevo({ ...nuevo, nombre: e.target.value })} placeholder="Ej. Gerencia" /></label>
         <label>Permiso<select value={nuevo.rol} onChange={(e) => setNuevo({ ...nuevo, rol: e.target.value })}>{Object.entries(PERMISOS).map(([k, [t]]) => <option key={k} value={k}>{t}</option>)}</select></label>
-        {DISENO.includes(nuevo.rol) && <label>Nombre en Diseño<input value={nuevo.diseno_nombre || ''} onChange={(e) => setNuevo({ ...nuevo, diseno_nombre: e.target.value.toUpperCase() })} placeholder="Ej. JULIAN VILLA" /></label>}
+        {DISENO.includes(nuevo.rol) && <label>Persona<select value={nuevo.persona_id || ''} onChange={(e) => setNuevo({ ...nuevo, persona_id: e.target.value })} required><option value="">—</option>{personasDiseno(personas, nuevo.rol).map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}</select></label>}
         {nuevo.rol === 'tablet' && <label>Área<select value={nuevo.area} onChange={(e) => setNuevo({ ...nuevo, area: e.target.value })}>{AREAS.map((a) => <option key={a}>{a}</option>)}</select></label>}
         <label>Contraseña (mín. 8)<input type="password" value={nuevo.password} onChange={(e) => setNuevo({ ...nuevo, password: e.target.value })} required minLength={8} autoComplete="new-password" /></label>
         <button className="btn" disabled={ocupado}>Crear usuario</button>
@@ -148,46 +149,6 @@ function Usuarios({ perfil }) {
           </form>
         </Modal>
       )}
-    </div>
-  )
-}
-
-function Personas() {
-  const [lista, setLista] = useState(null)
-  const [error, setError] = useState('')
-  const [nueva, setNueva] = useState({ nombre: '', area: 'METAL', rol: 'operario' })
-  const cargar = useCallback(() => q(sb.from('v_personas').select('*').order('area').order('nombre')).then(setLista).catch((e) => setError(e.message)), [])
-  useEffect(() => { cargar() }, [cargar])
-
-  const agregar = async (e) => {
-    e.preventDefault()
-    try { await q(sb.from('personas').insert({ ...nueva, nombre: nueva.nombre.trim().toUpperCase() })); setNueva({ ...nueva, nombre: '' }); cargar() }
-    catch (err) { setError(err.message) }
-  }
-  const activar = (p) => q(sb.from('personas').update({ activo: !p.activo }).eq('id', p.id)).then(cargar).catch((e) => setError(e.message))
-
-  if (!lista) return <Cargando />
-  return (
-    <div>
-      <Aviso>{error}</Aviso>
-      <p className="tenue">Los operarios activos aparecen en la tablet de su área (y en todas, los de Pintura) para registrar su tiempo.</p>
-      <table className="tabla">
-        <thead><tr><th>Nombre</th><th>Área</th><th>Rol</th><th>Activo</th></tr></thead>
-        <tbody>
-          {lista.map((p) => (
-            <tr key={p.id} className={p.activo ? '' : 'omitida'}>
-              <td>{p.nombre}</td><td>{p.area || '—'}</td><td>{ROLES[p.rol]}</td>
-              <td><button className="btn-link" onClick={() => activar(p)}>{p.activo ? 'Sí' : 'No'}</button></td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <form className="tarjeta form fila-form" onSubmit={agregar}>
-        <label>Nombre<input value={nueva.nombre} onChange={(e) => setNueva({ ...nueva, nombre: e.target.value })} required /></label>
-        <label>Área<select value={nueva.area} onChange={(e) => setNueva({ ...nueva, area: e.target.value })}>{AREAS.map((a) => <option key={a}>{a}</option>)}</select></label>
-        <label>Rol<select value={nueva.rol} onChange={(e) => setNueva({ ...nueva, rol: e.target.value })}>{Object.entries(ROLES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
-        <button className="btn">Agregar persona</button>
-      </form>
     </div>
   )
 }
@@ -646,6 +607,26 @@ function EstandarReal() {
           )
         })}</tbody>
       </table>
+    </div>
+  )
+}
+
+// Líneas de los proyectos de Diseño (antes en "Tarifas y listas" de Diseño)
+function LineasDiseno() {
+  const [txt, setTxt] = useState(null)
+  const [error, setError] = useState(''), [ok, setOk] = useState('')
+  useEffect(() => { q(sb.from('diseno_config').select('valor').eq('clave', 'lineas').maybeSingle()).then((r) => setTxt((r?.valor || []).join('\n'))).catch((e) => setError(e.message)) }, [])
+  const guardar = async () => {
+    setError(''); setOk('')
+    try { await q(sb.from('diseno_config').upsert({ clave: 'lineas', valor: [...new Set(txt.split('\n').map((s) => s.trim()).filter(Boolean))] })); setOk('Líneas guardadas.') } catch (e) { setError(e.message) }
+  }
+  if (txt === null) return <><Aviso>{error}</Aviso><Cargando /></>
+  return (
+    <div style={{ maxWidth: 480 }}>
+      <Aviso>{error}</Aviso><Aviso tipo="ok">{ok}</Aviso>
+      <p className="tenue">Opciones de "Línea" al crear una OT de Diseño, una por renglón. Los diseñadores, comerciales y sus tarifas se manejan en Configuración → Empleados.</p>
+      <textarea rows={10} value={txt} onChange={(e) => setTxt(e.target.value)} style={{ width: '100%', font: 'inherit', padding: 8, borderRadius: 8, border: '1px solid #c9ced6', boxSizing: 'border-box' }} />
+      <div className="acciones" style={{ marginTop: 8 }}><button className="btn" onClick={guardar}>Guardar líneas</button></div>
     </div>
   )
 }

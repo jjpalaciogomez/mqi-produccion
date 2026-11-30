@@ -172,6 +172,10 @@ export const AYUDA = {
       'Dar de baja: <b>Desactivar</b> a la derecha de la fila — pregunta la fecha de retiro (vacía = hoy). Pasa a «Retirados», que solo ve Gerencia/Administrador, desde donde se puede <b>Reactivar</b>.',
     ],
     notas: [
+      'Es la <b>única lista de personal</b>: de aquí salen la nómina, los operarios de las tablets de planta y los diseñadores y comerciales de Diseño.',
+      '<b>Planta y Diseño</b> (al final del formulario): «Registra en la tablet de planta» lo pone en la tablet de esa área; «Diseño» lo deja como diseñador o comercial; «Nombre corto» es como aparece en la tablet y en las OT (si se cambia, se actualiza en las OT y horas de Diseño). Gerencia fija aquí el valor hora de Diseño y puede reiniciar el PIN de la tablet.',
+      'Al desactivar un empleado sale también de las tablets y de las listas de Diseño (su historial se conserva).',
+      '<b>Personas sin nómina</b> (abajo, solo Gerencia): quienes registran en planta o participan en Diseño sin estar en la nómina (Gerencia, socios).',
       'Un empleado inactivo deja de aparecer en Nómina y Horas extra (salvo en la quincena de su retiro).',
       'Área, EPS, Fondo de pensión, ARL y Caja se eligen de las listas de la configuración de Causaciones.',
       '«Jubilado» en Fondo de pensión: no se descuenta el 4 % de pensión ni se causa el aporte patronal.',

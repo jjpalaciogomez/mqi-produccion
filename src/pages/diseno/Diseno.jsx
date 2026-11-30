@@ -10,11 +10,11 @@ import { useOrden } from '../../nomina/orden.jsx'
 import { todas, hoyCO, pesos, num, fechaCorta } from '../../nomina/datos.js'
 
 export const VISTAS_DISENO = {
-  tablero: 'Tablero', mis: 'Mis proyectos', proyectos: 'Proyectos', horas: 'Horas', config: 'Tarifas y listas',
+  tablero: 'Tablero', mis: 'Mis proyectos', proyectos: 'Proyectos', horas: 'Horas',
 }
 // Menú de Diseño por rol (igual que el NAV del programa anterior)
 export function menuDiseno(rol) {
-  if (['admin', 'direccion'].includes(rol)) return ['tablero', 'proyectos', 'horas', 'config']
+  if (['admin', 'direccion'].includes(rol)) return ['tablero', 'proyectos', 'horas']
   if (rol === 'disenador') return ['mis', 'proyectos', 'horas']
   if (rol === 'planeador') return ['mis', 'proyectos', 'horas']
   if (rol === 'comercial') return ['mis']
@@ -63,22 +63,26 @@ export default function Diseno({ vista, perfil }) {
 
   const cargar = useCallback(async () => {
     try {
-      const [ot, horas, totales, estado, config, tarifas] = await Promise.all([
+      const [ot, horas, totales, estado, config, tarifas, personas] = await Promise.all([
         todas('diseno_ot', (x) => x, 'numero'),
         todas('diseno_horas', (x) => x, 'id'),
         q(sb.rpc('diseno_horas_ot')),
         q(sb.from('diseno_estado_hoy').select('*')),
         q(sb.from('diseno_config').select('*')),
         gestor ? q(sb.from('diseno_tarifas').select('*')) : Promise.resolve([]),
+        // Diseñadores y comerciales: los de Configuración → Empleados (y personas sin nómina)
+        q(sb.from('personas').select('id, nombre, activo, rol_diseno').not('rol_diseno', 'is', null).order('nombre')),
       ])
       const cfg = Object.fromEntries(config.map((c) => [c.clave, c.valor]))
+      cfg.disenadores = personas.filter((p) => p.activo && p.rol_diseno === 'disenador').map((p) => MAY(p.nombre))
+      cfg.comerciales = personas.filter((p) => p.activo && p.rol_diseno === 'comercial').map((p) => MAY(p.nombre))
       setD({ ot, horas, totales: Object.fromEntries(totales.map((t) => [t.ot, Number(t.horas)])), estado, cfg,
         tarifas: Object.fromEntries(tarifas.map((t) => [MAY(t.disenador), Number(t.valor_hora)])) })
       setError('')
     } catch (e) { setError(e.message) }
   }, [gestor])
   useEffect(() => { cargar() }, [cargar])
-  useEnVivo(cargar, ['diseno_ot', 'diseno_horas', 'diseno_estado_hoy', 'diseno_config', 'diseno_tarifas'])
+  useEnVivo(cargar, ['diseno_ot', 'diseno_horas', 'diseno_estado_hoy', 'diseno_config', 'diseno_tarifas', 'personas'])
   // Encabezados de tabla fijos justo debajo de la barra superior
   useEffect(() => {
     const barra = document.querySelector('.barra-sup')
@@ -91,7 +95,7 @@ export default function Diseno({ vista, perfil }) {
 
   if (error && !d) return <Aviso>{error}</Aviso>
   if (!d) return <Cargando />
-  if (!gestor && !yo) return <Aviso>Tu usuario no tiene asignado el nombre con el que apareces en las OT. Pide al Administrador que lo configure en Catálogos y usuarios.</Aviso>
+  if (!gestor && !yo) return <Aviso>Tu usuario no está enlazado a tu persona de Diseño. Pide al Administrador que lo enlace en Configuración → Catálogos y usuarios.</Aviso>
 
   const listas = {
     estados: d.cfg.estados || ['Pendiente de asignar', 'En diseño', 'En revisión / cambios', 'Aprobado producción', FIN],
@@ -110,7 +114,6 @@ export default function Diseno({ vista, perfil }) {
       {vista === 'mis' && (rol === 'comercial' ? <Proyectos {...ctx} accion={nuevaOT} /> : <MisProyectos {...ctx} accion={nuevaOT} />)}
       {vista === 'proyectos' && <Proyectos {...ctx} accion={rol === 'disenador' ? null : nuevaOT} />}
       {vista === 'horas' && <Horas {...ctx} />}
-      {vista === 'config' && gestor && <Config {...ctx} />}
 
       {modal?.tipo === 'nueva' && <ModalOT {...ctx} error={error} onClose={() => setModal(null)} />}
       {modal?.tipo === 'editar' && <ModalOT {...ctx} error={error} ot={modal.ot} onClose={() => setModal(null)} />}
@@ -460,54 +463,29 @@ function Horas({ d, hoy, gestor, yo, listas, setModal, setOk, setError, recargar
           ))}</tbody>
         </table></div>
       )}
+      {gestor && <CostoMes d={d} horas={delMes} titulo={mes ? nombreMes(mes) : 'todos los meses'} />}
     </div>
   )
 }
 
-// ---------- Tarifas y listas (Gerencia) ----------
-function Config({ d, hoy, setOk, setError, recargar }) {
-  const mesHoy = mesDe(hoy)
-  const [mes, setMes] = useState(mesHoy)
-  const [tar, setTar] = useState(() => ({ ...d.tarifas }))
-  const [lst, setLst] = useState(() => Object.fromEntries(['disenadores', 'comerciales', 'lineas'].map((k) => [k, (d.cfg[k] || []).join('\n')])))
-  const meses = [...new Set([mesHoy, ...d.horas.map((h) => mesDe(h.fecha))])].sort().reverse()
-  const nombres = [...new Set([...(d.cfg.disenadores || []).map(MAY), ...Object.keys(d.tarifas), ...d.horas.filter((h) => mesDe(h.fecha) === mes).map((h) => MAY(h.disenador))])]
-  const horasDe = (n) => d.horas.filter((h) => MAY(h.disenador) === n && mesDe(h.fecha) === mes).reduce((s, h) => s + Number(h.horas), 0)
-  const guardarTarifas = async () => {
-    setError(''); setOk('')
-    try {
-      const filas = nombres.filter((n) => tar[n] !== undefined && tar[n] !== '').map((n) => ({ disenador: n, valor_hora: Number(tar[n]) || 0 }))
-      await q(sb.from('diseno_tarifas').upsert(filas)); setOk('Tarifas guardadas.'); recargar()
-    } catch (e) { setError(e.message) }
-  }
-  const guardarListas = async () => {
-    setError(''); setOk('')
-    try {
-      const filas = Object.entries(lst).map(([clave, txt]) => ({ clave, valor: [...new Set(txt.split('\n').map((s) => s.trim()).filter(Boolean))] }))
-      await q(sb.from('diseno_config').upsert(filas)); setOk('Listas guardadas.'); recargar()
-    } catch (e) { setError(e.message) }
-  }
+// ---------- Costo por diseñador (Gerencia) ----------
+function CostoMes({ d, horas, titulo }) {
+  const tarifa = (n) => d.tarifas[MAY(n)] || 0
+  const por = {}
+  horas.forEach((h) => { const n = MAY(h.disenador); por[n] = (por[n] || 0) + Number(h.horas) })
+  const filas = Object.entries(por).sort((a, b) => b[1] - a[1])
+  if (!filas.length) return null
   let tH = 0, tC = 0
   return (
-    <div>
-      <div className="barra-horas"><h3 style={{ margin: 0 }}>Tarifa por hora y costo del mes</h3>
-        <select value={mes} onChange={(e) => setMes(e.target.value)}>{meses.map((m) => <option key={m} value={m}>{nombreMes(m)}</option>)}</select>
-        <button className="btn btn-sm empuja" onClick={guardarTarifas}>Guardar tarifas</button></div>
+    <div style={{ marginTop: 18 }}>
+      <h3 style={{ margin: '0 0 6px' }}>Costo por diseñador · {titulo}</h3>
       <div className="tabla-cont"><table className="tabla" style={{ maxWidth: 720 }}>
-        <thead><tr><th>Diseñador</th><th className="num">Valor hora</th><th className="num">Horas del mes</th><th className="num">Costo del mes</th></tr></thead>
-        <tbody>{nombres.map((n) => {
-          const h = horasDe(n), c = h * (Number(tar[n]) || 0); tH += h; tC += c
-          return <tr key={n}><td><b>{n}</b></td><td className="num"><input type="number" min="0" value={tar[n] ?? ''} onChange={(e) => setTar({ ...tar, [n]: e.target.value })} style={{ width: 110, textAlign: 'right' }} /></td><td className="num">{num(h, 1)}</td><td className="num">{pesos(c)}</td></tr>
-        })}
+        <thead><tr><th>Diseñador</th><th className="num">Valor hora</th><th className="num">Horas</th><th className="num">Costo</th></tr></thead>
+        <tbody>{filas.map(([n, h]) => { const c = h * tarifa(n); tH += h; tC += c
+          return <tr key={n}><td><b>{n}</b></td><td className="num">{tarifa(n) ? pesos(tarifa(n)) : <span className="tenue">sin tarifa</span>}</td><td className="num">{num(h, 1)}</td><td className="num">{pesos(c)}</td></tr> })}
           <tr className="sub"><td><b>Total</b></td><td /><td className="num"><b>{num(tH, 1)}</b></td><td className="num"><b>{pesos(tC)}</b></td></tr></tbody>
       </table></div>
-      <div className="barra-horas" style={{ marginTop: 18 }}><h3 style={{ margin: 0 }}>Listas de opciones</h3><span className="tenue pequeño">Una por renglón. Quitar a alguien de la lista no borra sus OT ni sus horas.</span>
-        <button className="btn btn-sm empuja" onClick={guardarListas}>Guardar listas</button></div>
-      <div className="fila3">
-        {[['disenadores', 'Diseñadores activos'], ['comerciales', 'Comerciales'], ['lineas', 'Líneas']].map(([k, t]) => (
-          <label key={k}>{t}<textarea rows={8} value={lst[k]} onChange={(e) => setLst({ ...lst, [k]: e.target.value })} /></label>
-        ))}
-      </div>
+      <p className="tenue pequeño">El valor hora de cada diseñador se fija en Configuración → Empleados.</p>
     </div>
   )
 }

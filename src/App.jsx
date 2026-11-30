@@ -192,18 +192,21 @@ function Shell({ perfil, prueba }) {
   const vistasDiseno = menuDiseno(perfil.rol)
   const itemsDiseno = vistasDiseno.map((v, i) => [i === 0 ? '/diseno' : '/diseno/' + v, VISTAS_DISENO[v]])
   const modulos = modulosDe(perfil)
-  const itemsPagos = MODULOS.filter(([m]) => modulos.includes(m)).map(([m, t]) => ['/pagos/' + m, t])
+  // Empleados (lista única de personal) vive en Configuración
+  const itemsPagos = MODULOS.filter(([m]) => modulos.includes(m) && m !== 'empleados').map(([m, t]) => ['/pagos/' + m, t])
+  const verEmpleados = modulos.includes('empleados')
   const itemsProd = soloPagos || soloDiseno ? [] : perfil.rol === 'logistica' ? [['/', 'Logística']] : [
     ['/', 'Tablero de planta'], ['/programacion', 'Programación'],
     ...(gestor ? [['/logistica', 'Logística'], ['/horas', 'Horas del personal'], ['/indicadores', 'Indicadores']] : []),
   ]
-  const itemsConfig = gestor ? [['/catalogos', 'Catálogos y usuarios'], ['/config/nomina', 'Parámetros de nómina'], ['/config/verificacion', 'Verificación de cálculos']] : []
+  const itemsConfig = gestor ? [['/config/empleados', 'Empleados'], ['/catalogos', 'Catálogos y usuarios'], ['/config/nomina', 'Parámetros de nómina'], ['/config/verificacion', 'Verificación de cálculos']] : verEmpleados ? [['/config/empleados', 'Empleados']] : []
 
   let pagina
   const m = ruta.match(/^\/op\/([0-9a-f-]+)/)
   const mp = ruta.match(/^\/pagos\/(\w+)/)
   const md = ruta.match(/^\/diseno(?:\/(\w+))?/)
-  if (md && vistasDiseno.length) {
+  if ((ruta === '/config/empleados' || ruta === '/pagos/empleados') && verEmpleados) pagina = <Pagos key="empleados" modulo="empleados" perfil={perfil} modulos={modulos} />
+  else if (md && vistasDiseno.length) {
     const v = md[1] && vistasDiseno.includes(md[1]) ? md[1] : vistasDiseno[0]
     pagina = <Diseno key={v} vista={v} perfil={perfil} />
   } else if (soloDiseno) pagina = <Diseno key={vistasDiseno[0]} vista={vistasDiseno[0]} perfil={perfil} />

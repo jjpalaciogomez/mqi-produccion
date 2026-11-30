@@ -88,7 +88,7 @@ const AYUDA = {
     proposito: 'Administrar las personas y los datos base con que el sistema calcula tiempos.',
     puntos: [
       ['Usuarios', 'Solo el Administrador: crea cuentas con correo y contraseña, asigna su permiso (Administrador, Consulta o Tablet de un área), cambia contraseñas y elimina usuarios.'],
-      ['Personas', 'Agrega operarios: aparecen en la tablet de su área para registrar su tiempo. Usa "Activo" para retirar a alguien sin borrar su historial.'],
+      ['Personas', 'Los operarios de las tablets, diseñadores y comerciales se manejan en Configuración → Empleados (única lista de personal): allí se marca en qué tablet registra cada uno y si participa en Diseño.'],
       ['Productos y rutas', 'Crea o edita productos, familias y rutas. Cada proceso de la ruta lleva sus minutos para una unidad del tamaño de referencia. Un producto de terceros puede tener pasos previos en planta (ej. plantillas en Madera) antes del envío al proveedor.'],
       ['Procesos', 'Crea procesos nuevos (también de terceros, ej. Tapizado) y ajusta el tiempo del ensamble final de cada área. Un ítem multiárea puede tener varios ensambles (uno por área), se eligen en el detalle de la OP.'],
       ['Procesos de máquina', 'Imprimir, corte láser, corte plotter y DTF no llevan dificultad. Se configuran por montaje: cuánto carga cada montaje (área de la cama o del tramo de rollo, en cm² en los procesos por m²), cuántos minutos trabaja la máquina y cuántos pone el operario montando y cambiando material. La columna "Qué significa" lo traduce a rendimiento por hora y montajes por jornada. "Cantidad de máquinas" dice cuántas iguales hay (hay 3 impresoras): cada una trabaja un montaje a la vez y la programación las usa en paralelo.'],
