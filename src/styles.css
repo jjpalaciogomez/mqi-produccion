@@ -797,3 +797,4 @@ fieldset:disabled .tabla-jornada input, fieldset:disabled .tabla-jornada select 
 .diseno .tabla-click tbody tr { cursor: pointer; }
 .diseno .modal textarea { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid #c9ced6; box-sizing: border-box; }
 .diseno textarea { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid #c9ced6; width: 100%; box-sizing: border-box; }
+.diseno .modal input:disabled, .diseno .modal select:disabled, .diseno .modal textarea:disabled { background: #f1f3f6; color: #6b7280; cursor: not-allowed; }
