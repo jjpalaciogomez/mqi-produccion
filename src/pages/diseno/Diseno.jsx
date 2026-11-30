@@ -54,8 +54,7 @@ function SinMov({ o, hoy }) {
 export default function Diseno({ vista, perfil }) {
   const rol = perfil.rol
   const gestor = ['admin', 'direccion'].includes(rol)
-  const yo = MAY(perfil.diseno_nombre)
-  const [d, setD] = useState(null)
+  const [d0, setD] = useState(null)
   const [error, setError] = useState('')
   const [ok, setOk] = useState('')
   const [modal, setModal] = useState(null) // { tipo: 'nueva'|'editar'|'ver'|'horas', ot }
@@ -76,7 +75,7 @@ export default function Diseno({ vista, perfil }) {
       const cfg = Object.fromEntries(config.map((c) => [c.clave, c.valor]))
       cfg.disenadores = personas.filter((p) => p.activo && p.rol_diseno === 'disenador').map((p) => MAY(p.nombre))
       cfg.comerciales = personas.filter((p) => p.activo && p.rol_diseno === 'comercial').map((p) => MAY(p.nombre))
-      setD({ ot, horas, totales: Object.fromEntries(totales.map((t) => [t.ot, Number(t.horas)])), estado, cfg,
+      setD({ personas, ot, horas, totales: Object.fromEntries(totales.map((t) => [t.ot, Number(t.horas)])), estado, cfg,
         tarifas: Object.fromEntries(tarifas.map((t) => [MAY(t.disenador), Number(t.valor_hora)])) })
       setError('')
     } catch (e) { setError(e.message) }
@@ -93,8 +92,16 @@ export default function Diseno({ vista, perfil }) {
     return () => ro.disconnect()
   }, [])
 
-  if (error && !d) return <Aviso>{error}</Aviso>
-  if (!d) return <Cargando />
+  if (error && !d0) return <Aviso>{error}</Aviso>
+  if (!d0) return <Cargando />
+  // Nombre de quien entra: el de su persona (Configuración → Empleados); en "Ver como" lo da el Administrador
+  const yo = MAY(perfil.diseno_nombre) || MAY(d0.personas.find((p) => p.id === perfil.persona_id)?.nombre)
+  // Cada rol ve solo lo suyo (la base de datos ya lo filtra; esto aplica también en el modo "Ver como" del Administrador)
+  const d = gestor ? d0 : {
+    ...d0,
+    ot: d0.ot.filter((o) => (rol === 'comercial' ? MAY(o.comercial) === yo : esMia(o, yo))),
+    horas: d0.horas.filter((h) => MAY(h.disenador) === yo),
+  }
   if (!gestor && !yo) return <Aviso>Tu usuario no está enlazado a tu persona de Diseño. Pide al Administrador que lo enlace en Configuración → Catálogos y usuarios.</Aviso>
 
   const listas = {

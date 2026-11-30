@@ -79,11 +79,26 @@ const modulosDe = (p) => [...new Set([...(MODULOS_ROL[p.rol] || []), ...(p.modul
 const leerVista = () => { try { return localStorage.getItem('mqi_ver_como') || 'admin|' } catch { return 'admin|' } }
 const guardarVista = (v) => { try { localStorage.setItem('mqi_ver_como', v) } catch { /* sin almacenamiento */ } }
 
+// Diseñadores y comerciales activos (Configuración → Empleados) para probar Diseño como cada uno
+let vistasDiseno = []
+async function cargarVistasDiseno() {
+  try {
+    const { data } = await sb.from('personas').select('nombre, rol_diseno').eq('activo', true).not('rol_diseno', 'is', null).order('nombre')
+    vistasDiseno = (data || []).map((p) => p.rol_diseno === 'disenador'
+      ? ['disenador|' + p.nombre, 'Diseñador · ' + p.nombre]
+      : ['comercial|' + p.nombre, 'Comercial · ' + p.nombre])
+  } catch { vistasDiseno = [] }
+  return vistasDiseno
+}
+const todasVistas = () => [...VISTAS, ...vistasDiseno]
+
 function SelectorVista({ valor, onCambio }) {
   return (
     <label className="ver-como">Ver como
       <select value={valor} onChange={(e) => onCambio(e.target.value)}>
         {VISTAS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+        {vistasDiseno.length > 0 && <optgroup label="Diseño">{vistasDiseno.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</optgroup>}
+        {!todasVistas().some(([v]) => v === valor) && <option value={valor}>{valor.replace('|', ' · ')}</option>}
       </select>
     </label>
   )
@@ -91,7 +106,7 @@ function SelectorVista({ valor, onCambio }) {
 
 function AvisoPrueba({ valor, onCambio }) {
   if (valor === 'admin|') return null
-  const nombre = VISTAS.find(([v]) => v === valor)?.[1]
+  const nombre = todasVistas().find(([v]) => v === valor)?.[1] || valor.replace('|', ' · ')
   return (
     <div className="aviso-prueba">
       <span><b>Modo prueba:</b> estás viendo la app como <b>{nombre}</b>. Tus permisos reales siguen siendo de Administrador.</span>
@@ -106,6 +121,7 @@ export default function App() {
   const [error, setError] = useState('')
   const [vista, setVista] = useState(leerVista)
   const [crearClave, setCrearClave] = useState(LLEGA_CON_ENLACE)
+  const [, setListasVista] = useState(0)
   const cambiarVista = (v) => { setVista(v); guardarVista(v) }
 
   useEffect(() => {
@@ -126,6 +142,7 @@ export default function App() {
 
   // Cambios en tiempo real entre dispositivos mientras hay sesión
   useEffect(() => { if (perfil) iniciarEnVivo(); else detenerEnVivo() }, [perfil])
+  useEffect(() => { if (perfil?.rol === 'admin') cargarVistasDiseno().then(() => setListasVista((n) => n + 1)) }, [perfil])
 
   if (session === undefined) return <Cargando />
   if (!session) return <Login />
@@ -139,7 +156,10 @@ export default function App() {
 
   const esAdmin = perfil.rol === 'admin'
   const [rolVista, areaVista] = vista.split('|')
-  const efectivo = esAdmin && VISTAS.some(([v]) => v === vista) ? { ...perfil, rol: rolVista, area: areaVista || null } : perfil
+  const deDiseno = ['disenador', 'planeador', 'comercial'].includes(rolVista)
+  const efectivo = esAdmin && (VISTAS.some(([v]) => v === vista) || (deDiseno && areaVista))
+    ? { ...perfil, rol: rolVista, area: deDiseno ? null : areaVista || null, diseno_nombre: deDiseno ? areaVista : null, persona_id: deDiseno ? null : perfil.persona_id }
+    : perfil
   const prueba = esAdmin ? { valor: vista, onCambio: cambiarVista } : null
 
   if (efectivo.rol === 'tablet') return (
