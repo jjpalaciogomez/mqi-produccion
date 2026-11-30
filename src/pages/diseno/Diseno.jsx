@@ -126,7 +126,8 @@ export default function Diseno({ vista, perfil }) {
       {modal?.tipo === 'nueva' && <ModalOT {...ctx} error={error} onClose={() => setModal(null)} />}
       {modal?.tipo === 'editar' && <ModalOT {...ctx} error={error} ot={modal.ot} onClose={() => setModal(null)} />}
       {modal?.tipo === 'ver' && <ModalDetalle {...ctx} ot={modal.ot} onClose={() => setModal(null)} />}
-      {modal?.tipo === 'horas' && <ModalHoras {...ctx} error={error} ot={modal.ot} crono={modal.crono} onClose={() => setModal(null)} />}
+      {modal?.tipo === 'horas' && gestor && <ModalHoras {...ctx} error={error} ot={modal.ot} onClose={() => setModal(null)} />}
+      {modal?.tipo === 'detener' && <ModalDetener {...ctx} error={error} ot={modal.ot} inicio={modal.inicio} onClose={() => setModal(null)} />}
     </div>
   )
 }
@@ -217,8 +218,6 @@ function TablaOT({ filas: crudas, d, hoy, onFila, acciones, sinOrden }) {
 
 // ---------- Mis proyectos (diseñador / planeador) ----------
 const fmtCrono = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return [Math.floor(t / 3600), Math.floor(t / 60) % 60, t % 60].map((x) => String(x).padStart(2, '0')).join(':') }
-// Horas del cronómetro redondeadas al cuarto de hora (mínimo 0,25 h)
-const horasCrono = (ms) => Math.max(0.25, Math.round(ms / 900000) / 4)
 function useAhora(activo) {
   const [ahora, setAhora] = useState(Date.now())
   useEffect(() => { if (!activo) return; const t = setInterval(() => setAhora(Date.now()), 1000); return () => clearInterval(t) }, [activo])
@@ -237,24 +236,21 @@ function MisProyectos(ctx) {
   const horasMes = d.horas.filter((h) => MAY(h.disenador) === yo && mesDe(h.fecha) === mes).reduce((s, h) => s + Number(h.horas), 0)
   const otActiva = actual?.ot_activa ? d.ot.find((o) => o.numero === actual.ot_activa) : null
   const ms = corriendo ? ahora - new Date(actual.crono_inicio).getTime() : 0
-  const guardarEstado = async (cambios, txt) => {
+  // Todo pasa por funciones de la base de datos que usan la hora del servidor (no se puede digitar tiempo)
+  const rpc = async (fn, args, txt) => {
     setError(''); setOk('')
-    try { await q(sb.from('diseno_estado_hoy').upsert({ disenador: yo, actualizado: new Date().toISOString(), ...cambios })); if (txt) setOk(txt); recargar() } catch (e) { setError(e.message) }
+    try { await q(sb.rpc(fn, { ...args, p_disenador: yo })); if (txt) setOk(txt); recargar(); return true } catch (e) { setError(e.message); return false }
   }
-  // Iniciar el cronómetro en una OT (queda también como "estoy trabajando en")
   const iniciar = (ot) => {
     if (!ot) return setError('Selecciona primero la OT en la que vas a trabajar.')
     if (corriendo) return setError(`El cronómetro está corriendo en ${actual.ot_activa}. Detenlo primero para registrar ese tiempo.`)
-    guardarEstado({ ot_activa: ot, crono_inicio: new Date().toISOString() }, `⏱ Cronómetro iniciado en ${ot}.`)
+    rpc('diseno_iniciar_crono', { p_ot: ot }, `⏱ Cronómetro iniciado en ${ot}.`)
   }
-  // Detener: abre el registro de horas con el tiempo del cronómetro (se puede ajustar antes de guardar)
-  const detener = () => {
-    const o = otActiva || { numero: actual.ot_activa }
-    setError(''); setModal({ tipo: 'horas', ot: o, crono: { horas: horasCrono(ms), ms } })
-  }
+  // Detener: pide qué hizo; las horas las calcula el servidor con el tiempo real transcurrido
+  const detener = () => { setError(''); setModal({ tipo: 'detener', ot: otActiva || { numero: actual.ot_activa }, inicio: actual.crono_inicio }) }
   const descartar = () => {
-    if (!window.confirm(`¿Descartar ${fmtCrono(ms)} del cronómetro sin registrarlas?`)) return
-    guardarEstado({ crono_inicio: null }, 'Cronómetro descartado.')
+    if (!window.confirm(`¿Descartar ${fmtCrono(ms)} del cronómetro? Ese tiempo NO quedará registrado.`)) return
+    rpc('diseno_descartar_crono', {}, 'Cronómetro descartado: no se registró tiempo.')
   }
   return (
     <div>
@@ -266,7 +262,7 @@ function MisProyectos(ctx) {
               <div><div className="dis-activa-ot">{actual.ot_activa}</div><div className="tenue">{otActiva ? `${otActiva.proyecto} · ${otActiva.cliente}` : ''}</div></div>
               {corriendo
                 ? <div className="dis-crono"><span className="dis-crono-reloj">⏱ {fmtCrono(ms)}</span><small className="tenue">desde las {new Date(actual.crono_inicio).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit' })}</small>
-                    {ms > 10 * 3600000 && <small className="mal-txt">Lleva más de 10 horas: ¿olvidaste detenerlo?</small>}</div>
+                    {ms > 10 * 3600000 && <small className="mal-txt">{ms > 12 * 3600000 ? 'Más de 12 horas: no se puede registrar. Descártalo y avisa a Gerencia.' : 'Lleva más de 10 horas: ¿olvidaste detenerlo?'}</small>}</div>
                 : <div style={{ marginLeft: 'auto', textAlign: 'right' }}><div className="tenue pequeño">Actualizado</div><b className="pequeño">{actual.actualizado ? new Date(actual.actualizado).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit' }) : ''}</b></div>}
             </div>
           : <div className="tenue" style={{ fontStyle: 'italic', margin: '4px 0 10px' }}>Sin proyecto activo. Selecciona abajo la OT en que estás trabajando.</div>}
@@ -276,21 +272,20 @@ function MisProyectos(ctx) {
           {corriendo
             ? <><button className="btn btn-ok btn-sm" onClick={detener}>⏹ Detener y registrar</button><button className="btn-link peligro" onClick={descartar}>Descartar</button></>
             : <><button className="btn btn-ok btn-sm" disabled={!sel} onClick={() => iniciar(sel)}>▶ Iniciar cronómetro</button>
-                <button className="btn btn-sm" disabled={!sel} onClick={() => guardarEstado({ ot_activa: sel, crono_inicio: null }, `✅ Trabajando en ${sel}`)}>Actualizar</button>
-                <button className="btn btn-sec btn-sm" onClick={() => guardarEstado({ ot_activa: null, crono_inicio: null }, '✅ Sin proyecto activo')}>— Pausar</button></>}
+                <button className="btn btn-sm" disabled={!sel} onClick={() => rpc('diseno_marcar_ot', { p_ot: sel }, `✅ Trabajando en ${sel}`)}>Actualizar</button>
+                <button className="btn btn-sec btn-sm" onClick={() => rpc('diseno_marcar_ot', { p_ot: '' }, '✅ Sin proyecto activo')}>— Pausar</button></>}
         </div>
       </div>
       <div className="dis-mihoras">
         <span>⏱ Mis horas este mes:</span><b>{num(horasMes, 1)} hrs</b>
-        <button className="btn btn-sec btn-sm" onClick={() => { setError(''); setModal({ tipo: 'horas' }) }}>+ Registrar horas</button>
+        <span className="tenue pequeño">El tiempo se registra solo con el cronómetro (▶ Iniciar / ⏹ Detener).</span>
         {accion}
       </div>
       <h3 style={{ margin: '14px 0 6px' }}>📋 Mis proyectos pendientes</h3>
       <TablaOT filas={mias} d={d} hoy={hoy} sinOrden onFila={(o) => setModal({ tipo: 'ver', ot: o })}
         acciones={(o) => <>
-          {!corriendo && <button className="btn-link" title="Iniciar el cronómetro en esta OT" onClick={() => iniciar(o.numero)}>▶</button>}
+          {!corriendo && <button className="btn-link" title="Iniciar el cronómetro en esta OT" onClick={() => iniciar(o.numero)}>▶ Iniciar</button>}
           <button className="btn-link" onClick={() => { setError(''); setModal({ tipo: 'editar', ot: o }) }}>✏ Editar</button>
-          <button className="btn-link" onClick={() => { setError(''); setModal({ tipo: 'horas', ot: o }) }}>⏱ Horas</button>
         </>} />
     </div>
   )
@@ -431,7 +426,7 @@ function ModalDetalle({ ot, d, hoy, gestor, setModal, ...ctx }) {
       )}
       <div className="acciones" style={{ marginTop: 12 }}>
         {puedeEditar(o, { gestor, ...ctx }) && <button className="btn btn-sec" onClick={() => setModal({ tipo: 'editar', ot: o })}>✏ Editar</button>}
-        {(gestor || (['disenador', 'planeador'].includes(ctx.rol) && esMia(o, ctx.yo))) && <button className="btn btn-sec" onClick={() => setModal({ tipo: 'horas', ot: o })}>⏱ Registrar horas</button>}
+        {gestor && <button className="btn btn-sec" onClick={() => setModal({ tipo: 'horas', ot: o })}>⏱ Registrar horas</button>}
         <button className="btn" onClick={() => setModal(null)}>Cerrar</button>
       </div>
     </Modal>
@@ -439,8 +434,40 @@ function ModalDetalle({ ot, d, hoy, gestor, setModal, ...ctx }) {
 }
 
 // ---------- Registrar horas ----------
-function ModalHoras({ ot, crono, d, hoy, gestor, yo, listas, error, setError, setOk, recargar, onClose }) {
-  const [f, setF] = useState({ fecha: hoy, ot: ot?.numero || '', disenador: gestor && !crono ? (ot?.disenador1 || '') : yo, horas: crono ? String(crono.horas) : '', observaciones: '' })
+// Detener el cronómetro: el diseñador solo escribe qué hizo; las horas las calcula el servidor
+function ModalDetener({ ot, inicio, yo, error, setError, setOk, recargar, onClose }) {
+  const ahora = useAhora(true)
+  const [obs, setObs] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const ms = ahora - new Date(inicio).getTime()
+  const guardar = async (e) => {
+    e.preventDefault(); setError(''); setOk('')
+    if (!obs.trim()) return setError('Escribe qué hiciste.')
+    setEnviando(true)
+    try {
+      const h = await q(sb.rpc('diseno_detener_crono', { p_observaciones: obs.trim(), p_disenador: yo }))
+      setOk(`✅ ${num(h, 2)} h registradas en ${ot.numero}.`); onClose(); recargar()
+    } catch (err) { setError(err.message) } finally { setEnviando(false) }
+  }
+  return (
+    <Modal titulo={`⏹ Detener cronómetro · ${ot.numero}`} onClose={onClose} ancho={520}>
+      <form onSubmit={guardar}>
+        <div className="dis-activa" style={{ marginBottom: 12 }}>
+          <div><div className="dis-activa-ot">{ot.numero}</div><div className="tenue">{ot.proyecto ? `${ot.proyecto} · ${ot.cliente}` : ''}</div></div>
+          <div className="dis-crono"><span className="dis-crono-reloj">⏱ {fmtCrono(ms)}</span><small className="tenue">desde las {new Date(inicio).toLocaleTimeString('es-CO', { timeZone: 'America/Bogota', hour: '2-digit', minute: '2-digit' })}</small></div>
+        </div>
+        <p className="tenue pequeño" style={{ marginTop: 0 }}>Se registra el tiempo real del cronómetro hasta que pulses «Registrar». Si cancelas, el cronómetro sigue corriendo.</p>
+        <label style={{ display: 'block' }}>Observación (¿qué hiciste?)<textarea rows={3} autoFocus placeholder="Describe brevemente el trabajo..." value={obs} onChange={(e) => setObs(e.target.value)} style={{ width: '100%' }} /></label>
+        <Aviso>{error}</Aviso>
+        <div className="acciones"><button type="button" className="btn btn-sec" onClick={onClose}>Cancelar</button><button className="btn btn-ok" disabled={enviando}>{enviando ? 'Registrando…' : '⏹ Detener y registrar'}</button></div>
+      </form>
+    </Modal>
+  )
+}
+
+// Registro manual de horas: solo Gerencia/Administrador (correcciones)
+function ModalHoras({ ot, d, hoy, gestor, yo, listas, error, setError, setOk, recargar, onClose }) {
+  const [f, setF] = useState({ fecha: hoy, ot: ot?.numero || '', disenador: ot?.disenador1 || '', horas: '', observaciones: '' })
   const [enviando, setEnviando] = useState(false)
   const opciones = useMemo(() => {
     const vis = gestor ? d.ot : d.ot.filter((o) => esMia(o, yo))
@@ -455,15 +482,13 @@ function ModalHoras({ ot, crono, d, hoy, gestor, yo, listas, error, setError, se
     setEnviando(true)
     try {
       await q(sb.from('diseno_horas').insert({ fecha: f.fecha, ot: f.ot, disenador: MAY(f.disenador), horas: h, observaciones: f.observaciones.trim() || null }))
-      // Al registrar el tiempo del cronómetro, se detiene y queda en pausa
-      if (crono) await q(sb.from('diseno_estado_hoy').upsert({ disenador: yo, ot_activa: null, crono_inicio: null, actualizado: new Date().toISOString() }))
       setOk(`✅ ${num(h, 2)} h registradas en ${f.ot}.`); onClose(); recargar()
     } catch (err) { setError(err.message) } finally { setEnviando(false) }
   }
   return (
     <Modal titulo="⏱ Registrar horas" onClose={onClose} ancho={620}>
       <form onSubmit={guardar}>
-        {crono && <p className="aviso-consulta" style={{ marginTop: 0 }}>Cronómetro: {fmtCrono(crono.ms)} → {num(crono.horas, 2)} h (redondeado al cuarto de hora). Puedes ajustarlo antes de guardar; si cancelas, el cronómetro sigue corriendo.</p>}
+        <p className="aviso-consulta" style={{ marginTop: 0 }}>Registro manual (solo Gerencia, para correcciones). Los diseñadores registran su tiempo con el cronómetro.</p>
         <div className="fila3">
           <label>Fecha<input type="date" value={f.fecha} max={hoy} onChange={(e) => setF({ ...f, fecha: e.target.value })} required /></label>
           <label>Diseñador{gestor
@@ -471,7 +496,7 @@ function ModalHoras({ ot, crono, d, hoy, gestor, yo, listas, error, setError, se
             : <input value={yo} disabled />}</label>
           <label>Horas trabajadas<input type="number" step="any" min="0.1" max="16" placeholder="Ej: 3.5" value={f.horas} onChange={(e) => setF({ ...f, horas: e.target.value })} required autoFocus /></label>
         </div>
-        <label style={{ display: 'block', marginTop: 10 }}>Número OT<select value={f.ot} disabled={!!crono} onChange={(e) => setF({ ...f, ot: e.target.value })} style={{ width: '100%' }}>
+        <label style={{ display: 'block', marginTop: 10 }}>Número OT<select value={f.ot} onChange={(e) => setF({ ...f, ot: e.target.value })} style={{ width: '100%' }}>
           <option value="">—</option>{opciones.map((o) => <option key={o.numero} value={o.numero}>{o.numero} · {o.cliente} – {o.proyecto}{o.estado === FIN ? ' (finalizada)' : ''}</option>)}</select></label>
         <label style={{ display: 'block', marginTop: 10 }}>Observación (¿qué hiciste?)<textarea rows={2} placeholder="Describe brevemente el trabajo..." value={f.observaciones} onChange={(e) => setF({ ...f, observaciones: e.target.value })} style={{ width: '100%' }} /></label>
         <Aviso>{error}</Aviso>
@@ -512,7 +537,8 @@ function Horas({ d, hoy, rol, gestor, yo, listas, setModal, setOk, setError, rec
       <div className="barra-horas">
         <select value={mes} onChange={(e) => setMes(e.target.value)}><option value="">Todos los meses</option>{meses.map((m) => <option key={m} value={m}>{nombreMes(m)}</option>)}</select>
         {gestor && <select value={fDis} onChange={(e) => setFDis(e.target.value)}><option value="">Todos los diseñadores</option>{[...new Set([...listas.disenadores.map(MAY), ...d.horas.map((h) => MAY(h.disenador))])].map((n) => <option key={n}>{n}</option>)}</select>}
-        <button className="btn btn-sm empuja" onClick={() => { setError(''); setModal({ tipo: 'horas' }) }}>+ Registrar horas</button>
+        {gestor ? <button className="btn btn-sm empuja" onClick={() => { setError(''); setModal({ tipo: 'horas' }) }}>+ Registrar horas</button>
+          : <span className="tenue pequeño empuja">El tiempo se registra con el cronómetro en «Mis proyectos».</span>}
       </div>
       {!filas.length ? <div className="vacio">No hay horas registradas en este periodo.</div> : (
         <div className="tabla-cont"><table className="tabla">
