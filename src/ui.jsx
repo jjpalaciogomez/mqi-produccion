@@ -9,7 +9,7 @@ export const SEMAFORO = {
   incumplida: ['Incumplida', 'bad'],
 }
 export const ESTADO_OP = {
-  borrador: 'Borrador', en_planta: 'En planta', terminada: 'Terminada', entregada: 'Entregada', anulada: 'Anulada',
+  en_diseno: 'En diseño', borrador: 'Borrador', en_planta: 'En planta', terminada: 'Terminada', entregada: 'Entregada', anulada: 'Anulada',
 }
 export const ESTADO_TAREA = {
   pendiente: ['Pendiente', 'muted'], en_curso: ['En proceso', 'info'], pausada: ['Pausada', 'warn'],

@@ -5,7 +5,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { sb, q } from '../../supabase.js'
 import { useEnVivo } from '../../vivo.js'
-import { Aviso, Badge, Cargando, Modal } from '../../ui.jsx'
+import { Aviso, Badge, Cargando, Modal, ESTADO_OP } from '../../ui.jsx'
+import { useOPExistente } from '../../numeroOP.js'
 import { useOrden } from '../../nomina/orden.jsx'
 import { todas, hoyCO, pesos, num, fechaCorta } from '../../nomina/datos.js'
 
@@ -62,7 +63,7 @@ export default function Diseno({ vista, perfil }) {
 
   const cargar = useCallback(async () => {
     try {
-      const [ot, horas, totales, estado, config, tarifas, personas] = await Promise.all([
+      const [ot, horas, totales, estado, config, tarifas, personas, ops] = await Promise.all([
         todas('diseno_ot', (x) => x, 'numero'),
         todas('diseno_horas', (x) => x, 'id'),
         q(sb.rpc('diseno_horas_ot')),
@@ -71,17 +72,19 @@ export default function Diseno({ vista, perfil }) {
         gestor ? q(sb.from('diseno_tarifas').select('*')) : Promise.resolve([]),
         // Diseñadores y comerciales: los de Configuración → Empleados (y personas sin nómina)
         q(sb.from('personas').select('id, nombre, activo, rol_diseno').not('rol_diseno', 'is', null).order('nombre')),
+        // OP de Producción creadas o enlazadas desde cada OT
+        q(sb.from('ordenes').select('id, numero, estado, diseno_ot').not('diseno_ot', 'is', null)),
       ])
       const cfg = Object.fromEntries(config.map((c) => [c.clave, c.valor]))
       cfg.disenadores = personas.filter((p) => p.activo && p.rol_diseno === 'disenador').map((p) => MAY(p.nombre))
       cfg.comerciales = personas.filter((p) => p.activo && p.rol_diseno === 'comercial').map((p) => MAY(p.nombre))
-      setD({ personas, ot, horas, totales: Object.fromEntries(totales.map((t) => [t.ot, Number(t.horas)])), estado, cfg,
+      setD({ personas, ops: Object.fromEntries(ops.map((x) => [x.diseno_ot, x])), ot, horas, totales: Object.fromEntries(totales.map((t) => [t.ot, Number(t.horas)])), estado, cfg,
         tarifas: Object.fromEntries(tarifas.map((t) => [MAY(t.disenador), Number(t.valor_hora)])) })
       setError('')
     } catch (e) { setError(e.message) }
   }, [gestor])
   useEffect(() => { cargar() }, [cargar])
-  useEnVivo(cargar, ['diseno_ot', 'diseno_horas', 'diseno_estado_hoy', 'diseno_config', 'diseno_tarifas', 'personas'])
+  useEnVivo(cargar, ['diseno_ot', 'diseno_horas', 'diseno_estado_hoy', 'diseno_config', 'diseno_tarifas', 'personas', 'ordenes'])
   // Encabezados de tabla fijos justo debajo de la barra superior
   useEffect(() => {
     const barra = document.querySelector('.barra-sup')
@@ -126,6 +129,7 @@ export default function Diseno({ vista, perfil }) {
       {modal?.tipo === 'nueva' && <ModalOT {...ctx} error={error} onClose={() => setModal(null)} />}
       {modal?.tipo === 'editar' && <ModalOT {...ctx} error={error} ot={modal.ot} onClose={() => setModal(null)} />}
       {modal?.tipo === 'ver' && <ModalDetalle {...ctx} ot={modal.ot} onClose={() => setModal(null)} />}
+      {modal?.tipo === 'crear-op' && <ModalCrearOP {...ctx} error={error} ot={modal.ot} onClose={() => setModal({ tipo: 'ver', ot: modal.ot })} />}
       {modal?.tipo === 'horas' && gestor && <ModalHoras {...ctx} error={error} ot={modal.ot} onClose={() => setModal(null)} />}
       {modal?.tipo === 'detener' && <ModalDetener {...ctx} error={error} ot={modal.ot} inicio={modal.inicio} onClose={() => setModal(null)} />}
     </div>
@@ -202,7 +206,7 @@ function TablaOT({ filas: crudas, d, hoy, onFila, acciones, sinOrden }) {
       <thead><tr>{th('numero', 'OT')}{th('cliente', 'Cliente')}{th('proyecto', 'Proyecto')}{th('linea', 'Línea')}{th('prioridad', 'Prio.')}{th('f_entrega_cliente', 'F. entrega')}{th('disenador1', 'Diseñador')}{th('estado', 'Estado')}{th('sinmov', 'Días sin mov.', { className: 'num' })}{th('horas', 'Horas', { className: 'num' })}{acciones ? <th /> : null}</tr></thead>
       <tbody>{filas.map((o) => (
         <tr key={o.numero} onClick={() => onFila?.(o)}>
-          <td><b>{o.numero}</b></td><td>{o.cliente}</td><td>{o.proyecto}</td><td className="tenue">{o.linea}</td>
+          <td><b>{o.numero}</b>{d.ops[o.numero] && <div className="tenue pequeño">OP {d.ops[o.numero].numero}</div>}</td><td>{o.cliente}</td><td>{o.proyecto}</td><td className="tenue">{o.linea}</td>
           <td><Badge tone={o.prioridad === 'Alta' ? 'bad' : o.prioridad === 'Media' ? 'warn' : 'muted'}>{o.prioridad || '—'}</Badge></td>
           <td><Entrega o={o} hoy={hoy} /></td>
           <td>{o.disenador1 || <Badge tone="warn">Sin asignar</Badge>}{o.disenador2 ? <div className="tenue">{o.disenador2}</div> : null}</td>
@@ -417,9 +421,12 @@ function ModalDetalle({ ot, d, hoy, gestor, setModal, ...ctx }) {
         {fila('Estado', <><Estado e={o.estado} /> <span className="tenue pequeño">desde {fechaCorta(o.f_ultimo_cambio)}</span></>)}
         {fila('Fecha de cierre', fechaCorta(o.fecha_cierre))}
         {fila('Horas totales', num(d.totales[o.numero] || 0, 1))}
+        {fila('Orden de producción', d.ops[o.numero]
+          ? <><b>OP {d.ops[o.numero].numero}</b> <Badge tone={d.ops[o.numero].estado === 'en_diseno' ? 'warn' : 'info'}>{ESTADO_OP[d.ops[o.numero].estado] || d.ops[o.numero].estado}</Badge>{gestor && <> · <a href={`#/op/${d.ops[o.numero].id}`}>abrir en Producción</a></>}</>
+          : puedeCrearOP(o, { gestor, ...ctx }) ? <button className="btn btn-sm" onClick={() => { ctx.setError(''); setModal({ tipo: 'crear-op', ot: o }) }}>+ Crear OP de esta OT</button> : null)}
         {fila('Observaciones', o.observaciones ? <span style={{ whiteSpace: 'pre-wrap' }}>{o.observaciones}</span> : null)}
       </tbody></table>
-      <h3 style={{ margin: '14px 0 6px' }}>Historial de horas{!gestor && <span className="tenue pequeño"> (las tuyas)</span>}</h3>
+      <h3 style={{ margin: '14px 0 6px' }}>Historial de horas</h3>
       {!hs.length ? <p className="tenue">Sin horas registradas.</p> : (
         <table className="tabla"><thead><tr><th>Fecha</th><th>Diseñador</th><th className="num">Horas</th><th>Observaciones</th></tr></thead>
           <tbody>{hs.map((h) => <tr key={h.id}><td>{fechaCorta(h.fecha)}</td><td>{h.disenador}</td><td className="num">{num(h.horas, 2)}</td><td className="tenue">{h.observaciones}</td></tr>)}</tbody></table>
@@ -429,6 +436,51 @@ function ModalDetalle({ ot, d, hoy, gestor, setModal, ...ctx }) {
         {gestor && <button className="btn btn-sec" onClick={() => setModal({ tipo: 'horas', ot: o })}>⏱ Registrar horas</button>}
         <button className="btn" onClick={() => setModal(null)}>Cerrar</button>
       </div>
+    </Modal>
+  )
+}
+
+// ---------- Crear la OP de Producción desde una OT (el diseñador digita el número: decisión 1) ----------
+const puedeCrearOP = (o, { gestor, rol, yo }) => gestor || (['disenador', 'planeador'].includes(rol) && esMia(o, yo))
+function ModalCrearOP({ ot, gestor, error, setError, setOk, recargar, onClose }) {
+  const [numero, setNumero] = useState('')
+  const [fecha, setFecha] = useState(ot.f_entrega_cliente || '')
+  const [enlazar, setEnlazar] = useState('')
+  const [libres, setLibres] = useState([])
+  const [enviando, setEnviando] = useState(false)
+  const repetida = useOPExistente(numero)
+  useEffect(() => { if (gestor) q(sb.from('ordenes').select('id, numero, proyecto, cliente, estado').is('diseno_ot', null).not('estado', 'in', '(anulada,entregada)').order('creado', { ascending: false })).then(setLibres).catch(() => {}) }, [gestor])
+  const crear = async (e) => {
+    e.preventDefault(); setError(''); setOk('')
+    if (!numero.trim()) return setError('Escribe el número de la OP.')
+    if (repetida) return
+    setEnviando(true)
+    try {
+      await q(sb.rpc('crear_op_desde_ot', { p_ot: ot.numero, p_numero: numero.trim(), p_fecha_compromiso: fecha || null }))
+      setOk(`OP ${numero.trim()} creada desde ${ot.numero}. Queda «En diseño»: no sale en planta hasta liberarla.`); recargar(); onClose()
+    } catch (err) { setError(err.message) } finally { setEnviando(false) }
+  }
+  const unir = async () => {
+    setError(''); setOk('')
+    try { await q(sb.rpc('enlazar_op_ot', { p_ot: ot.numero, p_orden: enlazar })); setOk(`OP enlazada a ${ot.numero}.`); recargar(); onClose() } catch (err) { setError(err.message) }
+  }
+  return (
+    <Modal titulo={`Crear la OP de ${ot.numero}`} onClose={onClose} ancho={600}>
+      <form onSubmit={crear}>
+        <p className="tenue pequeño" style={{ marginTop: 0 }}>Cliente, proyecto, comercial y prioridad se copian de la OT ({ot.cliente} – {ot.proyecto}). La OP nace «En diseño»: no aparece en tablets, programación ni indicadores hasta que se libere.</p>
+        <div className="fila3">
+          <label>Número de OP *<input value={numero} onChange={(e) => setNumero(e.target.value)} placeholder="Ej. 3950" autoFocus /></label>
+          <label>Fecha compromiso<input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
+        </div>
+        {repetida && <Aviso>Ya existe la OP {repetida.numero} ({repetida.proyecto} · {repetida.cliente}). No se puede repetir el número.</Aviso>}
+        <Aviso>{error}</Aviso>
+        <div className="acciones"><button type="button" className="btn btn-sec" onClick={onClose}>Cancelar</button><button className="btn btn-ok" disabled={enviando || !!repetida}>{enviando ? 'Creando…' : 'Crear OP'}</button></div>
+      </form>
+      {gestor && libres.length > 0 && <div style={{ marginTop: 16, borderTop: '1px solid var(--linea)', paddingTop: 12 }}>
+        <b className="pequeño">O enlazar una OP que ya existe</b>
+        <div className="barra-horas"><select value={enlazar} onChange={(e) => setEnlazar(e.target.value)} style={{ flex: 1 }}><option value="">—</option>{libres.map((x) => <option key={x.id} value={x.id}>OP {x.numero} · {x.cliente} – {x.proyecto}</option>)}</select>
+          <button type="button" className="btn btn-sec btn-sm" disabled={!enlazar} onClick={unir}>Enlazar</button></div>
+      </div>}
     </Modal>
   )
 }

@@ -16,6 +16,7 @@ import Conductor from './pages/Conductor.jsx'
 import Pagos from './pages/pagos/Pagos.jsx'
 import ConfigNomina from './pages/pagos/ConfigNomina.jsx'
 import Verificacion from './pages/pagos/Verificacion.jsx'
+import OrdenesTecnicas from './pages/config/OrdenesTecnicas.jsx'
 import { MODULOS } from './nomina/datos.js'
 import Diseno, { menuDiseno, VISTAS_DISENO } from './pages/diseno/Diseno.jsx'
 
@@ -219,7 +220,7 @@ function Shell({ perfil, prueba }) {
     ['/', 'Tablero de planta'], ['/programacion', 'Programación'],
     ...(gestor ? [['/logistica', 'Logística'], ['/horas', 'Horas del personal'], ['/indicadores', 'Indicadores']] : []),
   ]
-  const itemsConfig = gestor ? [['/config/empleados', 'Empleados'], ['/catalogos', 'Catálogos y usuarios'], ['/config/nomina', 'Parámetros de nómina'], ['/config/verificacion', 'Verificación de cálculos']] : verEmpleados ? [['/config/empleados', 'Empleados']] : []
+  const itemsConfig = gestor ? [['/config/empleados', 'Empleados'], ['/catalogos', 'Catálogos y usuarios'], ['/config/ordenes-tecnicas', 'Órdenes técnicas (plantillas)'], ['/config/nomina', 'Parámetros de nómina'], ['/config/verificacion', 'Verificación de cálculos']] : verEmpleados ? [['/config/empleados', 'Empleados']] : []
 
   let pagina
   const m = ruta.match(/^\/op\/([0-9a-f-]+)/)
@@ -233,6 +234,7 @@ function Shell({ perfil, prueba }) {
   else if (mp && modulos.includes(mp[1])) pagina = <Pagos key={mp[1]} modulo={mp[1]} perfil={perfil} modulos={modulos} />
   else if (soloPagos) pagina = itemsPagos.length ? <Pagos key={itemsPagos[0][0]} modulo={itemsPagos[0][0].split('/')[2]} perfil={perfil} modulos={modulos} /> : <p>Sin módulos asignados.</p>
   else if (ruta === '/config/nomina' && gestor) pagina = <ConfigNomina perfil={perfil} />
+  else if (ruta === '/config/ordenes-tecnicas' && gestor) pagina = <OrdenesTecnicas />
   else if (ruta === '/config/verificacion' && gestor) pagina = <Verificacion />
   // Quien solo pide vueltas (compras, Litografía…) ve únicamente Logística
   else if (perfil.rol === 'logistica') pagina = <Logistica perfil={perfil} gestor={false} />

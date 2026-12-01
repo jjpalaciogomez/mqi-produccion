@@ -21,6 +21,7 @@ export default function Tablero({ gestor, rol }) {
     try {
       let consulta = sb.from('v_ordenes').select('*')
       if (filtro === 'activas' || filtro === 'ocultas') consulta = consulta.in('estado', ['borrador', 'en_planta'])
+      if (filtro === 'diseno') consulta = consulta.eq('estado', 'en_diseno')
       if (filtro === 'cerradas') consulta = consulta.in('estado', ['terminada', 'entregada'])
       const ords = await q(consulta.order('fecha_compromiso', { ascending: true, nullsFirst: false }))
       const ids = ords.map((o) => o.id)
@@ -85,7 +86,7 @@ export default function Tablero({ gestor, rol }) {
 
       <div className="filtros">
         <div className="segmentado">
-          {[['activas', 'Activas'], ['ocultas', `Ocultas${filtro === 'activas' && resumen.ocultas ? ` (${resumen.ocultas})` : ''}`], ['cerradas', 'Terminadas'], ['todas', 'Todas']].map(([v, t]) => (
+          {[['activas', 'Activas'], ['ocultas', `Ocultas${filtro === 'activas' && resumen.ocultas ? ` (${resumen.ocultas})` : ''}`], ['diseno', 'En diseño'], ['cerradas', 'Terminadas'], ['todas', 'Todas']].map(([v, t]) => (
             <button key={v} className={filtro === v ? 'sel' : ''} onClick={() => setFiltro(v)}>{t}</button>
           ))}
         </div>
