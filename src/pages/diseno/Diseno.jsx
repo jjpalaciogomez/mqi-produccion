@@ -9,15 +9,17 @@ import { Aviso, Badge, Cargando, Modal, ESTADO_OP } from '../../ui.jsx'
 import { useOPExistente } from '../../numeroOP.js'
 import { useOrden } from '../../nomina/orden.jsx'
 import { todas, hoyCO, pesos, num, fechaCorta } from '../../nomina/datos.js'
+import OrdenesOP from './OrdenesOP.jsx'
 
 export const VISTAS_DISENO = {
-  tablero: 'Tablero', mis: 'Mis proyectos', proyectos: 'Proyectos', horas: 'Horas',
+  tablero: 'Tablero', mis: 'Mis proyectos', proyectos: 'Proyectos', ordenes: 'Órdenes de producción', revision: 'Revisión de OP', horas: 'Horas',
 }
 // Menú de Diseño por rol (igual que el NAV del programa anterior)
 export function menuDiseno(rol) {
-  if (['admin', 'direccion'].includes(rol)) return ['tablero', 'proyectos', 'horas']
-  if (rol === 'disenador') return ['mis', 'proyectos', 'horas']
-  if (rol === 'planeador') return ['mis', 'proyectos', 'horas']
+  if (rol === 'admin') return ['tablero', 'proyectos', 'ordenes', 'revision', 'horas']
+  if (rol === 'direccion') return ['tablero', 'proyectos', 'ordenes', 'horas']
+  if (rol === 'disenador') return ['mis', 'proyectos', 'ordenes', 'horas']
+  if (rol === 'planeador') return ['mis', 'proyectos', 'ordenes', 'horas']
   if (rol === 'comercial') return ['mis']
   return []
 }
@@ -125,6 +127,7 @@ export default function Diseno({ vista, perfil }) {
       {vista === 'mis' && (rol === 'comercial' ? <Proyectos {...ctx} accion={nuevaOT} /> : <MisProyectos {...ctx} accion={nuevaOT} />)}
       {vista === 'proyectos' && <Proyectos {...ctx} accion={rol === 'disenador' ? null : nuevaOT} />}
       {vista === 'horas' && <Horas {...ctx} />}
+      {['ordenes', 'revision'].includes(vista) && <OrdenesOP vista={vista} perfil={perfil} gestor={gestor} ots={d.ot} />}
 
       {modal?.tipo === 'nueva' && <ModalOT {...ctx} error={error} onClose={() => setModal(null)} />}
       {modal?.tipo === 'editar' && <ModalOT {...ctx} error={error} ot={modal.ot} onClose={() => setModal(null)} />}
@@ -422,7 +425,7 @@ function ModalDetalle({ ot, d, hoy, gestor, setModal, ...ctx }) {
         {fila('Fecha de cierre', fechaCorta(o.fecha_cierre))}
         {fila('Horas totales', num(d.totales[o.numero] || 0, 1))}
         {fila('Orden de producción', d.ops[o.numero]
-          ? <><b>OP {d.ops[o.numero].numero}</b> <Badge tone={d.ops[o.numero].estado === 'en_diseno' ? 'warn' : 'info'}>{ESTADO_OP[d.ops[o.numero].estado] || d.ops[o.numero].estado}</Badge>{gestor && <> · <a href={`#/op/${d.ops[o.numero].id}`}>abrir en Producción</a></>}</>
+          ? <><b>OP {d.ops[o.numero].numero}</b> <Badge tone={d.ops[o.numero].estado === 'en_diseno' ? 'warn' : 'info'}>{ESTADO_OP[d.ops[o.numero].estado] || d.ops[o.numero].estado}</Badge>{(gestor || esMia(o, ctx.yo)) && <> · <a href={`#/diseno/op/${d.ops[o.numero].id}`}>abrir documentación</a></>}{gestor && <> · <a href={`#/op/${d.ops[o.numero].id}`}>abrir en Producción</a></>}</>
           : puedeCrearOP(o, { gestor, ...ctx }) ? <button className="btn btn-sm" onClick={() => { ctx.setError(''); setModal({ tipo: 'crear-op', ot: o }) }}>+ Crear OP de esta OT</button> : null)}
         {fila('Observaciones', o.observaciones ? <span style={{ whiteSpace: 'pre-wrap' }}>{o.observaciones}</span> : null)}
       </tbody></table>

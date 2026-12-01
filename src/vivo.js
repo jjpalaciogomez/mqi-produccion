@@ -8,7 +8,8 @@ import { sb } from './supabase.js'
 
 export const TABLAS_VIVO = ['ordenes', 'tareas', 'registros', 'programacion', 'paros', 'horas_extra', 'vueltas', 'recorridos', 'lugares', 'transportadores', 'ajustes',
   'empleados', 'personas', 'jornadas', 'jornadas_borrador', 'nomina_horas_extra', 'nomina_quincenal', 'programados', 'vacaciones', 'ausentismos', 'causaciones', 'nomina_config',
-  'diseno_ot', 'diseno_horas', 'diseno_estado_hoy', 'diseno_config', 'diseno_tarifas']
+  'diseno_ot', 'diseno_horas', 'diseno_estado_hoy', 'diseno_config', 'diseno_tarifas',
+  'catalogo_tecnico', 'plantillas_op', 'op_documentos', 'op_datos', 'op_materiales']
 
 let canal = null
 const pendientes = new Set()

@@ -812,3 +812,29 @@ fieldset:disabled .tabla-jornada input, fieldset:disabled .tabla-jornada select 
 .dis-mihoras .empuja { margin-left: auto; }
 .dis-persona .dis-crono-mini { font-family: ui-monospace, Menlo, monospace; font-weight: 700; color: #1d6b3d; }
 .kpi b small { font-size: 12px; font-weight: 600; color: var(--tenue); }
+
+/* ----- Órdenes de producción por área (etapa 2) ----- */
+.doc-cab { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px; background: #f6f8fb; border: 1px solid var(--linea); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+.doc-cab > div { display: flex; flex-direction: column; gap: 2px; align-items: flex-start; }
+.doc-bloque { margin-top: 14px; }
+.doc-bloque h4 { margin: 0 0 8px; font-size: 15px; }
+.doc-prods { margin: 0; padding-left: 18px; } .doc-prods li { margin: 2px 0; }
+.doc-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px 16px; }
+.doc-campo { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border: 1px solid var(--linea); border-radius: 8px; }
+.doc-campo.falta { border-color: #f1c27a; background: #fffaf0; }
+.doc-campo input, .doc-campo select { width: 100%; box-sizing: border-box; }
+.doc-etq { font-size: 13px; font-weight: 600; } .doc-etq b { color: var(--bad); }
+.doc-medidas { display: flex; gap: 6px; align-items: center; } .doc-medidas input { width: 78px; flex: 1; }
+.doc-na { display: flex; align-items: center; gap: 4px; }
+.doc-valor { font-weight: 600; }
+.doc-mats input, .doc-mats select { font: inherit; font-size: 13px; padding: 4px 6px; max-width: 160px; }
+.doc-mats td { vertical-align: middle; }
+.doc-dos { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 700px) { .doc-dos { grid-template-columns: 1fr; } }
+.doc-check { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.doc-falta { margin-top: 14px; padding: 8px 12px; border-radius: 8px; background: #fdf0d2; color: #6b4600; font-size: 14px; }
+.doc-falta.ok { background: #e3f4ea; color: #1d6b3d; }
+.doc-bit { margin: 0; padding-left: 18px; font-size: 14px; } .doc-bit li { margin: 3px 0; }
+.docs-tablet { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 12px; }
+.doc-check, .doc-na { flex-direction: row !important; align-items: center; justify-content: flex-start; text-align: left; }
+.doc-check input, .doc-na input { width: auto !important; margin: 0; }

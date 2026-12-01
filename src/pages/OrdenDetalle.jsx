@@ -5,14 +5,15 @@ import { useEnVivo } from '../vivo.js'
 import { sb, q } from '../supabase.js'
 import { Aviso, Barra, Cargando, ESTADO_OP, EstadoTarea, Modal, Semaforo, fmtFecha, fmtMin, fmtNum } from '../ui.jsx'
 import Mapa from './Mapa.jsx'
+import { DocumentosOP } from './diseno/OrdenesOP.jsx'
 import { BotonAyuda } from '../ayuda.jsx'
 import { AREAS_PLANTA, DIF_NOMBRE, ETIQUETA_MEDIDA, calcMaquina, cantProceso, esTerceros, pasosPrincipales, stdPaso, textoMedidas, unidadProc } from '../estandar.js'
 
 
-export default function OrdenDetalle({ id, perfil, gestor }) {
+export default function OrdenDetalle({ id, perfil, gestor, modoDiseno }) {
   const [d, setD] = useState(null)
   const [error, setError] = useState('')
-  const [vista, setVista] = useState('estructura')
+  const [vista, setVista] = useState(modoDiseno ? 'docs' : 'estructura')
   const [modal, setModal] = useState(null)
 
   const cargar = useCallback(async () => {
@@ -28,7 +29,7 @@ export default function OrdenDetalle({ id, perfil, gestor }) {
         q(sb.from('programacion').select('area, fecha, hora_inicio, hora_fin, personas, min_hombre').eq('orden_id', id).gte('fecha', hoyCO()).order('fecha')),
       ])
       // Datos del cierre manual (no están en la vista)
-      const cierre = orden ? await q(sb.from('ordenes').select('cierre_manual, cierre_nota').eq('id', id).maybeSingle()).catch(() => null) : null
+      const cierre = orden ? await q(sb.from('ordenes').select('cierre_manual, cierre_nota, requiere_documentacion, diseno_ot').eq('id', id).maybeSingle()).catch(() => null) : null
       if (orden && cierre) Object.assign(orden, cierre)
       // Áreas que se terminaron a mano (sus pasos quedaron omitidos por cierre)
       const cerr = orden ? await q(sb.from('tareas').select('area').eq('orden_id', id).eq('omitida_por_cierre', true)).catch(() => []) : []
@@ -38,12 +39,17 @@ export default function OrdenDetalle({ id, perfil, gestor }) {
       const registros = ids.length ? await q(sb.from('registros')
         .select('id, tarea_id, inicio, fin, minutos, cantidad, observacion, lote, motivo_pausa, personas(nombre)')
         .in('tarea_id', ids).is('motivo_pausa', null).order('inicio')) : []
-      setD({ orden, items, comps, tareas, productos, rutas, difs, registros, prog }); setError('')
+      // Documentación por área: quién puede armar la OP y qué ítems ya no se pueden cambiar (en revisión, aprobados o liberados)
+      const [puedeOP, docs] = orden ? await Promise.all([
+        gestor ? true : q(sb.rpc('puede_editar_op', { p_orden: id })).catch(() => false),
+        q(sb.from('op_documentos').select('id, item_id, area, estado, version_liberada').eq('orden_id', id)).catch(() => []),
+      ]) : [false, []]
+      setD({ orden, items, comps, tareas, productos, rutas, difs, registros, prog, puedeOP: !!puedeOP, docs }); setError('')
     } catch (e) { setError(e.message) }
-  }, [id])
+  }, [id, gestor])
 
   useEffect(() => { cargar() }, [cargar])
-  useEnVivo(cargar, ['ordenes', 'tareas', 'registros', 'programacion'])
+  useEnVivo(cargar, ['ordenes', 'tareas', 'registros', 'programacion', 'op_documentos'])
 
   if (error && !d) return <Aviso>{error}</Aviso>
   if (!d) return <Cargando />
@@ -52,7 +58,7 @@ export default function OrdenDetalle({ id, perfil, gestor }) {
 
   return (
     <div>
-      <a href="#/" className="volver">← Tablero</a>
+      {modoDiseno ? <a href="#/diseno/ordenes" className="volver">← Órdenes de producción</a> : <a href="#/" className="volver">← Tablero</a>}
       <div className="titulo-pagina">
         <div>
           <h1>OP {orden.numero} · {orden.cliente}</h1>
@@ -107,16 +113,21 @@ export default function OrdenDetalle({ id, perfil, gestor }) {
         </div>
       )}
       {orden.notas && <p className="notas-op">{orden.notas}</p>}
-      {ev.alertas.length > 0 && <div className="alertas-op">{ev.alertas.map((a, i) => <div key={i} className={`alerta-op t-${a.tono}`}>{a.tono === 'bad' ? '⚠' : '•'} {a.texto}</div>)}</div>}
-      <HorasPorArea tareas={d.tareas} prog={d.prog} />
+      {!modoDiseno && ev.alertas.length > 0 && <div className="alertas-op">{ev.alertas.map((a, i) => <div key={i} className={`alerta-op t-${a.tono}`}>{a.tono === 'bad' ? '⚠' : '•'} {a.texto}</div>)}</div>}
+      {orden.estado === 'en_diseno' && vista !== 'docs' && (
+        <div className="aviso-oculta"><span>✎ Esta OP está <b>en Diseño</b>: no sale en tablets, programación ni indicadores hasta que el Administrador libere la orden de cada área (pestaña «Documentación técnica»).</span></div>
+      )}
+      {!modoDiseno && <HorasPorArea tareas={d.tareas} prog={d.prog} />}
       <Aviso>{error}</Aviso>
 
       <div className="segmentado pestañas">
         <button className={vista === 'estructura' ? 'sel' : ''} onClick={() => setVista('estructura')}>Ítems y pasos</button>
         <button className={vista === 'mapa' ? 'sel' : ''} onClick={() => setVista('mapa')}>Mapa del proyecto</button>
+        {(orden.requiere_documentacion || d.docs.length > 0 || gestor) && <button className={vista === 'docs' ? 'sel' : ''} onClick={() => setVista('docs')}>Documentación técnica</button>}
       </div>
 
-      {vista === 'mapa'
+      {vista === 'docs' ? <DocumentosOP orden={orden} items={d.items} perfil={perfil} gestor={gestor} puedeOP={d.puedeOP} />
+        : vista === 'mapa'
         ? <Mapa orden={orden} items={d.items} comps={d.comps} tareas={d.tareas} productos={d.productos} />
         : <RegistrosCtx.Provider value={d.registros}><Estructura d={d} gestor={gestor} perfil={perfil} recargar={cargar} setError={setError} /></RegistrosCtx.Provider>}
 
@@ -129,14 +140,26 @@ export default function OrdenDetalle({ id, perfil, gestor }) {
 }
 
 function Estructura({ d, gestor, perfil, recargar, setError }) {
-  const { orden, items, comps, tareas, productos, rutas, difs } = d
+  const { orden, items, comps, tareas, productos, rutas, difs, puedeOP, docs } = d
   const [nuevoItem, setNuevoItem] = useState(false)
+  // Gerencia, o el diseñador de la OT mientras el ítem no tenga órdenes en revisión, aprobadas o liberadas ni pasos iniciados
+  const editaOP = gestor || puedeOP
+  const editaItem = (it) => gestor || (puedeOP
+    && !docs.some((x) => x.item_id === it.id && (['pendiente_revision', 'aprobada', 'liberada'].includes(x.estado) || x.version_liberada))
+    && !tareas.some((t) => t.item_id === it.id && ['en_curso', 'pausada', 'terminada'].includes(t.estado)))
   const prodPorCod = useMemo(() => Object.fromEntries(productos.map((p) => [p.codigo, p])), [productos])
   const activos = useMemo(() => productos.filter((p) => p.activo), [productos])
 
-  const accion = async (fn) => { try { await fn(); await recargar() } catch (e) { setError(e.message) } }
+  const accion = async (fn) => {
+    try {
+      await fn()
+      // Si la OP nace en Diseño, sus órdenes por área siguen a los productos de cada ítem
+      if (orden.requiere_documentacion) await sb.rpc('proponer_documentos', { p_orden: orden.id })
+      await recargar()
+    } catch (e) { setError(e.message) }
+  }
 
-  if (items.length === 0 && !gestor) return <div className="vacio">Esta OP todavía no tiene ítems.</div>
+  if (items.length === 0 && !editaOP) return <div className="vacio">Esta OP todavía no tiene ítems.</div>
 
   return (
     <div className="items">
@@ -148,16 +171,16 @@ function Estructura({ d, gestor, perfil, recargar, setError }) {
       )}
       {items.map((it) => (
         <Item key={it.id} it={it} cs={comps.filter((c) => c.item_id === it.id)} tareas={tareas.filter((t) => t.item_id === it.id)}
-          prodPorCod={prodPorCod} productos={activos} rutas={rutas} difs={difs} gestor={gestor} perfil={perfil} accion={accion} setError={setError} />
+          prodPorCod={prodPorCod} productos={activos} rutas={rutas} difs={difs} gestor={gestor} edita={editaItem(it)} bloqueadoDoc={!gestor && puedeOP && !editaItem(it)} perfil={perfil} accion={accion} setError={setError} />
       ))}
-      {gestor && (nuevoItem
+      {editaOP && (nuevoItem
         ? <FormItem orden={orden} items={items} onClose={() => setNuevoItem(false)} accion={accion} />
         : <button className="btn" onClick={() => setNuevoItem(true)}>+ Agregar ítem</button>)}
     </div>
   )
 }
 
-function Item({ it, cs, tareas, prodPorCod, productos, rutas, difs, gestor, perfil, accion, setError }) {
+function Item({ it, cs, tareas, prodPorCod, productos, rutas, difs, gestor, edita, bloqueadoDoc, perfil, accion, setError }) {
   const [editando, setEditando] = useState(false)
   const [moviendo, setMoviendo] = useState(false)
   const ensList = tareas.filter((t) => !t.componente_id)
@@ -169,9 +192,10 @@ function Item({ it, cs, tareas, prodPorCod, productos, rutas, difs, gestor, perf
       {editando ? <FormItem inicial={it} onClose={() => setEditando(false)} accion={accion} /> : (
         <div className="item-cab">
           <h2 className="item-tit"><small>Ítem {it.numero}</small>{it.descripcion} <span className="tenue">× {fmtNum(it.cantidad, 2)}</span></h2>
-          {gestor && <button className="btn-link" onClick={() => setEditando(true)}>Editar ítem</button>}
+          {edita && <button className="btn-link" onClick={() => setEditando(true)}>Editar ítem</button>}
           {gestor && <button className="btn-link" onClick={() => setMoviendo(true)}>Mover a otra OP</button>}
-          {gestor && (
+          {bloqueadoDoc && <span className="tenue pequeño">Bloqueado: tiene órdenes en revisión, aprobadas o liberadas</span>}
+          {edita && (
             <button className="btn-link peligro" onClick={() => {
               if (iniciado) { setError('No se puede borrar un ítem con pasos ya iniciados.'); return }
               if (!window.confirm(`¿Borrar el ítem ${it.numero} (${it.descripcion}) y todos sus pasos?`)) return
@@ -183,20 +207,20 @@ function Item({ it, cs, tareas, prodPorCod, productos, rutas, difs, gestor, perf
 
       {cs.map((c) => (
         <Componente key={c.id} c={c} it={it} prod={prodPorCod[c.producto]} tareas={tareas.filter((t) => t.componente_id === c.id)}
-          productos={productos} rutas={rutas} difs={difs} gestor={gestor} perfil={perfil} accion={accion} sincronizar={sincronizar} />
+          productos={productos} rutas={rutas} difs={difs} gestor={gestor} edita={edita} perfil={perfil} accion={accion} sincronizar={sincronizar} />
       ))}
 
       {ensList.length > 0 && (
         <div className="componente ensamble">
           <div className="comp-cab">
             <b>Ensambles finales</b><span className="tenue"> · el ítem lleva productos de varias familias; empiezan cuando terminan todos. Cada área que ensambla tiene su propio paso y su propio tiempo.</span>
-            {gestor && <AgregarEnsamble it={it} usadas={ensList.map((e) => e.area)} accion={accion} sincronizar={sincronizar} />}
+            {edita && <AgregarEnsamble it={it} usadas={ensList.map((e) => e.area)} accion={accion} sincronizar={sincronizar} />}
           </div>
           {ensList.map((ens) => (
             <div key={ens.id} className="ens-bloque">
               <div className="ens-sub">
                 <b>{ens.area}</b>
-                {gestor && ens.ensamble_id && ens.estado !== 'terminada' ? (
+                {edita && ens.ensamble_id && ens.estado !== 'terminada' ? (
                   <span className="ens-ctrl">
                     <label>Área
                       <select value={ens.area} onChange={(e) => accion(async () => { await q(sb.from('ensambles').update({ area: e.target.value }).eq('id', ens.ensamble_id)); await sincronizar() })}>
@@ -228,7 +252,7 @@ function Item({ it, cs, tareas, prodPorCod, productos, rutas, difs, gestor, perf
       )}
 
       {moviendo && <MoverItem it={it} onClose={() => setMoviendo(false)} accion={accion} />}
-      {gestor && <AgregarComponente item={it} productos={productos} rutas={rutas} difs={difs} accion={accion} sincronizar={sincronizar} />}
+      {edita && <AgregarComponente item={it} productos={productos} rutas={rutas} difs={difs} accion={accion} sincronizar={sincronizar} />}
     </section>
   )
 }
@@ -251,7 +275,7 @@ function AgregarEnsamble({ it, usadas, accion, sincronizar }) {
   )
 }
 
-function Componente({ c, it, prod, tareas, productos, rutas, difs, gestor, perfil, accion, sincronizar }) {
+function Componente({ c, it, prod, tareas, productos, rutas, difs, gestor, edita, perfil, accion, sincronizar }) {
   const [editando, setEditando] = useState(false)
   const iniciado = tareas.some((t) => ['en_curso', 'pausada', 'terminada'].includes(t.estado))
   const medidas = textoMedidas(prod?.medida, c.ancho, c.profundidad, c.alto)
@@ -268,8 +292,8 @@ function Componente({ c, it, prod, tareas, productos, rutas, difs, gestor, perfi
         <span className={`etq dif-${c.dificultad}`}>Dificultad {DIF_NOMBRE[c.dificultad]?.toLowerCase()}</span>
         <span className="tenue"> · {fmtNum(c.cantidad, 2)} por ítem = {fmtNum(total, 2)} und</span>
         {c.descripcion && <span className="tenue"> · {c.descripcion}</span>}
-        {gestor && <button className="btn-link" onClick={() => setEditando(true)}>Editar</button>}
-        {gestor && !iniciado && (
+        {edita && <button className="btn-link" onClick={() => setEditando(true)}>Editar</button>}
+        {edita && !iniciado && (
           <button className="btn-link peligro" onClick={() => accion(async () => { await q(sb.from('componentes').delete().eq('id', c.id)); await sincronizar() })}>Quitar</button>
         )}
       </div>

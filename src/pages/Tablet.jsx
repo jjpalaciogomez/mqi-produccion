@@ -6,6 +6,7 @@ import { BotonAyuda } from '../ayuda.jsx'
 import { DIF_NOMBRE, calcMaquina, textoMedidas, unidadProc } from '../estandar.js'
 import { BarraFechas, hoyCO, lunesDe, sumarDias, useProgramacion } from './Programacion.jsx'
 import { jornadaMin } from '../planificador.js'
+import { DocsTablet } from './diseno/OrdenesOP.jsx'
 
 // Pantalla de la tablet de un área. Muestra las tareas de su área y de Pintura
 // (Pintura no tiene tablet propia). El operario toca su nombre y escribe cuánto trabajó.
@@ -169,6 +170,7 @@ export default function Tablet({ perfil }) {
       {vista.nivel === 'item' && item && (
         <section>
           <h2 className="tablet-h2 item-tit"><small>Ítem {item.numero}</small>{item.descripcion}</h2>
+          <DocsTablet itemId={item.id} areas={[...new Set(item.tareas.map((t) => t.area))]} perfil={perfil} />
           <p className="tenue">Toca "Registrar" en el proceso en el que trabajaste. Los procesos de máquina solo se marcan como avanzados o listos.</p>
           <ListaProcesos ts={item.tareas} onRegistrar={(t) => setAccion({ tipo: 'registrar', tarea: t })}
             onMaquina={(t) => setAccion({ tipo: 'maquina', lista: [t], nombre: t.proceso_nombre, proceso: t.proceso })} />

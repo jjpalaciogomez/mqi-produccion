@@ -226,7 +226,9 @@ function Shell({ perfil, prueba }) {
   const m = ruta.match(/^\/op\/([0-9a-f-]+)/)
   const mp = ruta.match(/^\/pagos\/(\w+)/)
   const md = ruta.match(/^\/diseno(?:\/(\w+))?/)
+  const mdo = ruta.match(/^\/diseno\/op\/([0-9a-f-]+)/)
   if ((ruta === '/config/empleados' || ruta === '/pagos/empleados') && verEmpleados) pagina = <Pagos key="empleados" modulo="empleados" perfil={perfil} modulos={modulos} />
+  else if (mdo && (gestor || ['disenador', 'planeador'].includes(perfil.rol))) pagina = <OrdenDetalle key={mdo[1]} id={mdo[1]} perfil={perfil} gestor={gestor} modoDiseno />
   else if (md && vistasDiseno.length) {
     const v = md[1] && vistasDiseno.includes(md[1]) ? md[1] : vistasDiseno[0]
     pagina = <Diseno key={v} vista={v} perfil={perfil} />
