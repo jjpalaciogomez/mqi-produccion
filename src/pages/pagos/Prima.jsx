@@ -24,6 +24,7 @@ export default function Prima({ config, empleados, soloLectura }) {
   const [datos, setDatos] = useState(null)
   const [semestre, setSemestre] = useState(() => semestreDe(hoyCO()))
   const [filas, setFilas] = useState(null)
+  const [filasDe, setFilasDe] = useState(null) // semestre de la propuesta en pantalla (no se rehace con cada recarga en segundo plano)
   const [fecha, setFecha] = useState('')
   const [nota, setNota] = useState('')
   const [error, setError] = useState(''), [ok, setOk] = useState('')
@@ -42,13 +43,19 @@ export default function Prima({ config, empleados, soloLectura }) {
 
   const sem = M.semestrePrima(semestre)
   const vigente = datos?.liqs.find((l) => l.periodo === semestre && l.estado !== 'Anulada')
-  // Propuesta del semestre (se recalcula al cambiar de semestre si no hay una liquidación vigente)
-  useEffect(() => {
-    if (!datos || !sem || vigente) return
+  // Propuesta del semestre: se arma al entrar o al cambiar de semestre (o con «Recalcular»), nunca en las recargas
+  // automáticas, para no borrar lo que se desmarcó o ajustó a mano
+  const proponer = () => {
     setFilas(M.calcularPrima(emps, sem, datos.aus, cfg, festivos).map((f) => ({ ...f, incluir: f.dias > 0, observacion: '' })))
     setFecha(sem.limitePago < hoyCO() ? hoyCO() : sem.limitePago)
-    setNota('')
-  }, [datos, semestre, emps]) // eslint-disable-line react-hooks/exhaustive-deps
+    setNota(''); setFilasDe(semestre)
+  }
+  useEffect(() => {
+    if (!datos || !sem || vigente || filasDe === semestre) return
+    proponer()
+  }, [datos, semestre, vigente, filasDe]) // eslint-disable-line react-hooks/exhaustive-deps
+  // Al guardar o anular la prima del semestre, la próxima propuesta se arma de nuevo
+  useEffect(() => { setFilasDe(null) }, [vigente?.id])
 
   if (!datos) return error ? <Aviso>{error}</Aviso> : <Cargando />
   const set = (i, k, v) => setFilas((fs) => fs.map((f, j) => {
@@ -110,6 +117,8 @@ export default function Prima({ config, empleados, soloLectura }) {
           </table></div>
           <div className="pagos-pie">
             <span><b>{incluidas.length}</b> personas · total <b>{pesos(total)}</b></span>
+            {!soloLectura && <button className="btn btn-sec" title="Vuelve a calcular con los empleados y ausentismos actuales; se pierden los ajustes hechos a mano"
+              onClick={() => { if (window.confirm('¿Recalcular la propuesta? Se pierden los cambios hechos a mano.')) proponer() }}>Recalcular</button>}
             <button className="btn btn-sec" onClick={() => descargarTabla(`Prima_${semestre}_borrador.xlsx`, ['ID', 'Nombre', 'Desde', 'Hasta', 'Días descontados', 'Días', 'Salario', 'Auxilio transporte', 'Base', 'Prima'],
               incluidas.map((f) => [f.empleado_id, f.nombre, f.desde, f.hasta, f.dias_descontados, Number(f.dias), Number(f.salario), Number(f.aux_transporte), f.base, f.valor]))}>Exportar Excel</button>
             {!soloLectura && <>
