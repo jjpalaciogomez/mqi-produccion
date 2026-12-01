@@ -9,7 +9,7 @@ export const fechaCorta = (iso) => (iso ? iso.slice(8, 10) + '/' + iso.slice(5, 
 
 export const MODULOS = [
   ['jornadalito', 'Jornada Litografía'], ['jornadaindustrial', 'Jornada Industrial'], ['horasextra', 'Horas extra semanal'],
-  ['nomina', 'Nómina quincenal'], ['programados', 'Pagos Programados'], ['ausentismos', 'Ausentismos'], ['vacaciones', 'Vacaciones'],
+  ['nomina', 'Nómina quincenal'], ['programados', 'Pagos Programados'], ['ausentismos', 'Ausentismos'], ['vacaciones', 'Vacaciones'], ['prima', 'Prima de servicios'],
   ['informes', 'Informes'], ['causaciones', 'Causaciones'], ['empleados', 'Empleados'],
 ]
 

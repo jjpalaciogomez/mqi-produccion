@@ -8,6 +8,7 @@ import Nomina from './Nomina.jsx'
 import Programados from './Programados.jsx'
 import Ausentismos from './Ausentismos.jsx'
 import Vacaciones from './Vacaciones.jsx'
+import Prima from './Prima.jsx'
 import Informes from './Informes.jsx'
 import Causaciones from './Causaciones.jsx'
 import Empleados from './Empleados.jsx'
@@ -57,6 +58,7 @@ export default function Pagos({ modulo, perfil, modulos }) {
       {modulo === 'programados' && <Programados {...props} />}
       {modulo === 'ausentismos' && <Ausentismos {...props} />}
       {modulo === 'vacaciones' && <Vacaciones {...props} />}
+      {modulo === 'prima' && <Prima {...props} />}
       {modulo === 'informes' && <Informes {...props} />}
       {modulo === 'causaciones' && <Causaciones {...props} />}
       {modulo === 'empleados' && <Empleados {...props} />}

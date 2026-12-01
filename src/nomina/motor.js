@@ -528,10 +528,12 @@ export function sugeridosQuincena(emp, qIni, qFin, ausentismos, vacaciones, fest
 // Regla de la hoja: causados = días calendario desde el ingreso / 360 × 15; disfrutados = períodos + ausentismos "Vacaciones".
 // Los "Saldo inicial" (corte Excel) se muestran aparte; la hoja no los sumaba (estaban escritos como texto).
 export function saldoVacaciones(empleados, vacaciones, ausentismos, hoy) {
-  const disfrutado = {}, inicial = {}
+  const disfrutado = {}, inicial = {}, compensado = {}
   vacaciones.forEach((v) => {
     if (v.estado !== 'Activo') return
     if ((v.tipo || 'Periodo') === 'Saldo inicial') { inicial[v.empleado_id] = (inicial[v.empleado_id] || 0) + (Number(v.dias_habiles) || 0); return }
+    // Vacaciones pagadas en dinero (Liquidaciones): salen del saldo, pero se muestran aparte
+    if (v.tipo === 'Compensadas') { compensado[v.empleado_id] = (compensado[v.empleado_id] || 0) + (Number(v.dias_habiles) || 0); return }
     disfrutado[v.empleado_id] = (disfrutado[v.empleado_id] || 0) + (Number(v.dias_habiles) || 0)
   })
   ausentismos.forEach((a) => {
@@ -542,9 +544,9 @@ export function saldoVacaciones(empleados, vacaciones, ausentismos, hoy) {
     const ing = e.FechaIngreso || hoy
     const diasCal = ing <= hoy ? diasEntre(ing, hoy) : 0
     const causados = Math.round((diasCal / 360) * 15 * 10) / 10
-    const disf = disfrutado[e.ID_Empleado] || 0
+    const disf = disfrutado[e.ID_Empleado] || 0, comp = compensado[e.ID_Empleado] || 0
     return { ID_Empleado: e.ID_Empleado, Nombre: e.Nombre, Area: e.Area, FechaIngreso: e.FechaIngreso, DiasCausados: causados,
-      DiasDisfrutados: disf, SaldoPendiente: Math.round((causados - disf) * 10) / 10, SaldoInicialExcel: inicial[e.ID_Empleado] ?? null }
+      DiasDisfrutados: disf, DiasCompensados: comp, SaldoPendiente: Math.round((causados - disf - comp) * 10) / 10, SaldoInicialExcel: inicial[e.ID_Empleado] ?? null }
   }).sort((a, b) => b.SaldoPendiente - a.SaldoPendiente)
 }
 
@@ -789,4 +791,63 @@ export function datosBancolombiaHorasExtra(semana, filasHE, empleadosPorId, cade
     if (f) filas.push(f)
   })
   return { encabezado: encabezadoBanco(cfg, 'HE' + info.diaFin + info.mesFin.abrev), filas, excluidos, descuentos, semana }
+}
+
+// ---------------------------------------------------------------------
+// PRIMA DE SERVICIOS y VACACIONES EN DINERO (liquidaciones aparte)
+// ---------------------------------------------------------------------
+// Días comerciales (mes de 30 días, año de 360) entre dos fechas, ambas incluidas
+export function diasComerciales(desde, hasta) {
+  if (!desde || !hasta || desde > hasta) return 0
+  const [y1, m1, d1] = desde.split('-').map(Number), [y2, m2, d2] = hasta.split('-').map(Number)
+  const finMes = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate()
+  const a = Math.min(d1, 30), b = d2 === finMes(y2, m2) ? 30 : Math.min(d2, 30)
+  return Math.max(0, (y2 - y1) * 360 + (m2 - m1) * 30 + (b - a) + 1)
+}
+export function semestrePrima(clave) { // '2026-2'
+  const [y, s] = String(clave).split('-').map(Number)
+  if (!y || ![1, 2].includes(s)) return null
+  return { clave: `${y}-${s}`, anio: y, semestre: s, inicio: s === 1 ? `${y}-01-01` : `${y}-07-01`, fin: s === 1 ? `${y}-06-30` : `${y}-12-31`,
+    limitePago: s === 1 ? `${y}-06-30` : `${y}-12-20`, nombre: `${s === 1 ? '1.er' : '2.º'} semestre ${y}` }
+}
+export const auxTransporteCalifica = (emp, cfg) => emp.TipoContrato !== 'Prestación de servicios' && emp.AuxTransporte === 'Sí'
+  && emp.Salario <= (Number(cfg.smlv) || 0) * (Number(cfg.topeAuxTransporteSMLV) || 2)
+
+// Prima (Art. 306 CST): (salario mensual + auxilio de transporte) × días del semestre ÷ 360.
+// Base acordada con Gerencia: salario + auxilio, sin horas extra ni recargos. Días: desde el ingreso (o el inicio del
+// semestre) hasta el fin del semestre (o el retiro), menos ausencias no remuneradas. No aplica a prestación de servicios.
+export function calcularPrima(empleados, sem, ausentismos, cfg, festivos) {
+  return empleados.filter((e) => e.TipoContrato !== 'Prestación de servicios' && e.FechaIngreso && e.FechaIngreso <= sem.fin
+    && (e.Estado !== 'Inactivo' || (e.FechaRetiro && e.FechaRetiro >= sem.inicio)))
+    .map((e) => {
+      const desde = e.FechaIngreso > sem.inicio ? e.FechaIngreso : sem.inicio
+      const hasta = e.Estado === 'Inactivo' && e.FechaRetiro && e.FechaRetiro < sem.fin ? e.FechaRetiro : sem.fin
+      const descontados = diasAusentismoEnQuincena(e.ID_Empleado, AUS_TIPOS_NO_REMUNERADOS, desde, hasta, ausentismos, festivos)
+      const dias = Math.max(0, diasComerciales(desde, hasta) - descontados)
+      const salario = e.Salario, aux = auxTransporteCalifica(e, cfg) ? Number(cfg.auxTransporte) || 0 : 0
+      return { empleado_id: e.ID_Empleado, nombre: e.Nombre, area: e.Area, desde, hasta, dias, dias_descontados: descontados,
+        salario, aux_transporte: aux, base: salario + aux, valor: Math.round((salario + aux) * dias / 360), retirado: e.Estado === 'Inactivo' }
+    }).sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es'))
+}
+export const valorPrima = (f) => Math.round(((Number(f.salario) || 0) + (Number(f.aux_transporte) || 0)) * (Number(f.dias) || 0) / 360)
+// Vacaciones compensadas en dinero: salario mensual ÷ 30 × días hábiles compensados
+export const valorVacacionesDinero = (salario, dias) => Math.round((Number(salario) || 0) / 30 * (Number(dias) || 0))
+
+// Archivo Bancolombia de una liquidación guardada (prima o vacaciones en dinero)
+export function datosBancolombiaLiquidacion(liq, detalle, empleadosPorId, cfg, hoyISO) {
+  if (!detalle.length) throw new Error('La liquidación no tiene personas.')
+  const sem = liq.tipo === 'Prima' ? semestrePrima(liq.periodo) : null
+  const referencia = (liq.tipo === 'Prima' ? `PRIMA ${sem ? sem.semestre + 'S ' + sem.anio : liq.periodo}` : `VACACIONES ${liq.id}`).substring(0, 21)
+  const fecha = fechaAplicacionHoy(hoyISO)
+  const filas = [], excluidos = []
+  detalle.forEach((r) => {
+    const valor = Math.round(Number(r.valor) || 0)
+    const emp = empleadosPorId[r.empleado_id]
+    if (!emp) { excluidos.push(`${r.nombre || r.empleado_id} — no se encontró en Empleados`); return }
+    if (valor <= 0) return
+    const f = filaBanco(emp, valor, referencia, cfg, fecha, excluidos)
+    if (f) filas.push(f)
+  })
+  return { encabezado: encabezadoBanco(cfg, liq.tipo === 'Prima' ? `PRIMA${sem ? sem.semestre + 'S' + sem.anio : ''}` : `VACACIONES${liq.id}`), filas, excluidos,
+    quincena: liq.tipo === 'Prima' ? `Prima ${sem?.nombre || liq.periodo}` : `Vacaciones en dinero ${liq.id}` }
 }
