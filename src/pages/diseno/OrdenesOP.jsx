@@ -3,10 +3,12 @@
 // herrajes y acabados, checklist y bitácora. El diseñador elabora y envía; el Administrador
 // aprueba, devuelve o libera. La base de datos (RLS + funciones) aplica los permisos y las
 // reglas; la pantalla solo muestra lo que cada quien puede hacer.
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
 import { sb, q } from '../../supabase.js'
 import { useEnVivo } from '../../vivo.js'
 import { Aviso, Badge, Cargando, Modal, ESTADO_OP, fmtFecha, fmtNum } from '../../ui.jsx'
+// La mesa de trabajo (lienzo) se carga solo cuando se abre, para no hacer más pesada la app en las tablets
+const MesaTrabajo = lazy(() => import('./MesaTrabajo.jsx'))
 
 export const ESTADO_DOC = {
   borrador: 'Borrador', en_elaboracion: 'En elaboración', pendiente_revision: 'Pendiente de revisión',
@@ -16,7 +18,7 @@ export const TONO_DOC = { borrador: 'muted', en_elaboracion: 'info', pendiente_r
 const ORDEN_ESTADOS = ['devuelta', 'borrador', 'en_elaboracion', 'pendiente_revision', 'aprobada', 'liberada']
 const EDITABLE = ['borrador', 'en_elaboracion', 'devuelta']
 const FORMATOS = { A4H: 'A4 horizontal', A4V: 'A4 vertical', A3H: 'A3 horizontal (planos)', A3V: 'A3 vertical' }
-const TIPOS_MAT = [['material', 'Material'], ['herraje', 'Herraje'], ['acabado', 'Acabado'], ['otro', 'Otro']]
+export const TIPOS_MAT = [['material', 'Material'], ['herraje', 'Herraje'], ['acabado', 'Acabado'], ['otro', 'Otro']]
 const EVENTO = { enviada: 'Enviada a revisión', aprobada: 'Aprobada', devuelta: 'Devuelta', liberada: 'Liberada a producción' }
 const ORDEN_AREA = ['MADERA', 'METAL', 'ACRILICO', 'GRAN FORMATO', 'PINTURA', 'TERCEROS', 'INSTALACION']
 
@@ -28,7 +30,7 @@ const ordenArea = (a) => { const i = ORDEN_AREA.indexOf(a); return i < 0 ? 99 : 
 const EstadoDoc = ({ e }) => <Badge tone={TONO_DOC[e] || 'muted'}>{ESTADO_DOC[e] || e}</Badge>
 
 // Campos y checklist que aplican: la plantilla vigente o, si ya se liberó, la copia guardada al liberar
-function reglasDoc(doc, plantilla) {
+export function reglasDoc(doc, plantilla) {
   const base = doc.estado === 'liberada' && doc.plantilla_liberada ? doc.plantilla_liberada : plantilla
   return { nombre: base?.nombre, campos: (base?.campos || []).filter((c) => c.regla !== 'no_aplica'), checklist: (base?.checklist || []).filter((k) => k.regla !== 'no_aplica') }
 }
@@ -40,7 +42,7 @@ function faltantes(reglas, datos, checklist) {
   for (const k of reglas.checklist) if (k.regla === 'obligatorio' && !checklist?.[k.texto]) f.push(`Checklist: ${k.texto}`)
   return f
 }
-const textoDato = (c, x) => {
+export const textoDato = (c, x) => {
   if (!x) return ''
   if (x.no_aplica) return 'No aplica'
   if (c.tipo === 'medidas') { const m = x.medidas || {}; const v = ['ancho', 'alto', 'fondo'].map((k) => m[k]).filter((v) => String(v ?? '').trim() !== ''); return v.length ? `${v.join(' × ')} ${c.unidad || ''}`.trim() : '' }
@@ -149,11 +151,12 @@ export function ModalDocumento({ docId, perfil, gestor, puedeOP, soloLectura, on
   const [ok, setOk] = useState('')
   const [obs, setObs] = useState('')
   const [ocupado, setOcupado] = useState(false)
+  const [mesa, setMesa] = useState(false)
 
   const cargar = useCallback(async () => {
     try {
       const doc = await q(sb.from('op_documentos').select('*').eq('id', docId).single())
-      const [orden, item, plantilla, cat, datos, mats, bit, pasos] = await Promise.all([
+      const [orden, item, plantilla, cat, datos, mats, bit, pasos, paginas] = await Promise.all([
         q(sb.from('ordenes').select('id, numero, cliente, proyecto, estado, diseno_ot, fecha_compromiso').eq('id', doc.orden_id).single()),
         q(sb.from('items').select('id, numero, descripcion, cantidad').eq('id', doc.item_id).single()),
         doc.plantilla_id ? q(sb.from('plantillas_op').select('*').eq('id', doc.plantilla_id).maybeSingle()) : null,
@@ -163,8 +166,9 @@ export function ModalDocumento({ docId, perfil, gestor, puedeOP, soloLectura, on
         q(sb.from('op_bitacora').select('*').eq('documento_id', docId).order('id', { ascending: false })),
         q(sb.from('v_tareas').select('id, componente_id, producto, producto_nombre, proceso_nombre, paso, cantidad, ancho, alto, profundidad, medida, componente_detalle, estado')
           .eq('item_id', doc.item_id).eq('area', doc.area).neq('estado', 'omitida').order('paso')),
+        q(sb.from('op_paginas').select('id, orden, nombre, miniatura, elementos').eq('documento_id', docId).order('orden')),
       ])
-      setD({ doc, orden, item, plantilla, cat, bit, pasos })
+      setD({ doc, orden, item, plantilla, cat, bit, pasos, paginas })
       setF({ datos: Object.fromEntries(datos.map((x) => [x.clave, x])), mats, checklist: doc.checklist || {}, notas: doc.notas || '', formato: doc.formato })
       setSucio(false); setError('')
     } catch (e) { setError(e.message) }
@@ -263,6 +267,20 @@ export function ModalDocumento({ docId, perfil, gestor, puedeOP, soloLectura, on
       )}
 
       <div className="doc-bloque">
+        <h4 style={{ display: 'flex', alignItems: 'center', gap: 10 }}>Páginas de la orden <span className="tenue pequeño">({d.paginas.length})</span>
+          {(d.paginas.length > 0 || editable) && <button className="btn btn-sm" onClick={async () => {
+            if (sucio && editable) { try { await guardar(); setSucio(false) } catch (e) { setError(e.message); return } }
+            setMesa(true)
+          }}>{editable ? '✎ Abrir mesa de trabajo' : 'Ver páginas'}</button>}</h4>
+        {!d.paginas.length ? <p className="tenue pequeño">{editable ? 'Aún no tiene páginas: en la mesa de trabajo se crean las que propone la plantilla (render, planos, materiales…).' : 'Sin páginas.'}</p> : (
+          <div className="doc-miniaturas">{d.paginas.map((p, i) => (
+            <button key={p.id} className="doc-mini" onClick={() => setMesa(true)} title="Abrir">
+              {p.miniatura ? <img src={p.miniatura} alt="" /> : <span>{(p.elementos || []).length} elementos</span>}<small>{i + 1}. {p.nombre || 'Página'}</small>
+            </button>))}</div>
+        )}
+      </div>
+
+      <div className="doc-bloque">
         <h4>Datos técnicos {reglas.nombre && <span className="tenue pequeño">· plantilla {reglas.nombre}</span>}</h4>
         {!reglas.campos.length ? <p className="tenue pequeño">No hay plantilla para {nombreArea(doc.area).toLowerCase()} con {(doc.familias || []).join(', ').toLowerCase() || 'esta familia'}: no se piden campos técnicos. El Administrador puede crearla en Configuración → Órdenes técnicas.</p> : (
           <div className="doc-campos">{reglas.campos.map((c) => (
@@ -346,6 +364,9 @@ export function ModalDocumento({ docId, perfil, gestor, puedeOP, soloLectura, on
           ))}</ul>
         </div>
       )}
+      {mesa && <Suspense fallback={<div className="mesa-fondo"><div className="mesa-carga"><Cargando texto="Abriendo la mesa de trabajo…" /></div></div>}>
+        <MesaTrabajo docId={doc.id} perfil={perfil} gestor={gestor} puedeOP={puedeOP} soloLectura={soloLectura || !editable} onClose={() => { setMesa(false); cargar(); onCambio?.() }} />
+      </Suspense>}
     </Modal>
   )
 }
