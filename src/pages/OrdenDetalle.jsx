@@ -29,7 +29,7 @@ export default function OrdenDetalle({ id, perfil, gestor, modoDiseno }) {
         q(sb.from('programacion').select('area, fecha, hora_inicio, hora_fin, personas, min_hombre').eq('orden_id', id).gte('fecha', hoyCO()).order('fecha')),
       ])
       // Datos del cierre manual (no están en la vista)
-      const cierre = orden ? await q(sb.from('ordenes').select('cierre_manual, cierre_nota, requiere_documentacion, diseno_ot').eq('id', id).maybeSingle()).catch(() => null) : null
+      const cierre = orden ? await q(sb.from('ordenes').select('cierre_manual, cierre_nota, requiere_documentacion, diseno_ot, numero_provisional').eq('id', id).maybeSingle()).catch(() => null) : null
       if (orden && cierre) Object.assign(orden, cierre)
       // Áreas que se terminaron a mano (sus pasos quedaron omitidos por cierre)
       const cerr = orden ? await q(sb.from('tareas').select('area').eq('orden_id', id).eq('omitida_por_cierre', true)).catch(() => []) : []
@@ -61,7 +61,7 @@ export default function OrdenDetalle({ id, perfil, gestor, modoDiseno }) {
       {modoDiseno ? <a href="#/diseno/ordenes" className="volver">← Órdenes de producción</a> : <a href="#/" className="volver">← Tablero</a>}
       <div className="titulo-pagina">
         <div>
-          <h1>OP {orden.numero} · {orden.cliente}</h1>
+          <h1>OP {orden.numero_provisional ? `sin número (${orden.diseno_ot})` : orden.numero} · {orden.cliente}</h1>
           <div className="tenue">{orden.proyecto}{orden.comercial ? ` · Comercial: ${orden.comercial}` : ''}</div>
         </div>
         <div className="titulo-acciones">

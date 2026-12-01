@@ -6,7 +6,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { sb, q } from '../../supabase.js'
 import { useEnVivo } from '../../vivo.js'
 import { Aviso, Badge, Cargando, Modal, ESTADO_OP } from '../../ui.jsx'
-import { useOPExistente } from '../../numeroOP.js'
 import { useOrden } from '../../nomina/orden.jsx'
 import { todas, hoyCO, pesos, num, fechaCorta } from '../../nomina/datos.js'
 import OrdenesOP from './OrdenesOP.jsx'
@@ -75,7 +74,7 @@ export default function Diseno({ vista, perfil }) {
         // Diseñadores y comerciales: los de Configuración → Empleados (y personas sin nómina)
         q(sb.from('personas').select('id, nombre, activo, rol_diseno').not('rol_diseno', 'is', null).order('nombre')),
         // OP de Producción creadas o enlazadas desde cada OT
-        q(sb.from('ordenes').select('id, numero, estado, diseno_ot').not('diseno_ot', 'is', null)),
+        q(sb.from('ordenes').select('id, numero, numero_provisional, estado, diseno_ot').not('diseno_ot', 'is', null)),
       ])
       const cfg = Object.fromEntries(config.map((c) => [c.clave, c.valor]))
       cfg.disenadores = personas.filter((p) => p.activo && p.rol_diseno === 'disenador').map((p) => MAY(p.nombre))
@@ -209,7 +208,7 @@ function TablaOT({ filas: crudas, d, hoy, onFila, acciones, sinOrden }) {
       <thead><tr>{th('numero', 'OT')}{th('cliente', 'Cliente')}{th('proyecto', 'Proyecto')}{th('linea', 'Línea')}{th('prioridad', 'Prio.')}{th('f_entrega_cliente', 'F. entrega')}{th('disenador1', 'Diseñador')}{th('estado', 'Estado')}{th('sinmov', 'Días sin mov.', { className: 'num' })}{th('horas', 'Horas', { className: 'num' })}{acciones ? <th /> : null}</tr></thead>
       <tbody>{filas.map((o) => (
         <tr key={o.numero} onClick={() => onFila?.(o)}>
-          <td><b>{o.numero}</b>{d.ops[o.numero] && <div className="tenue pequeño">OP {d.ops[o.numero].numero}</div>}</td><td>{o.cliente}</td><td>{o.proyecto}</td><td className="tenue">{o.linea}</td>
+          <td><b>{o.numero}</b>{d.ops[o.numero] && <div className="tenue pequeño">{d.ops[o.numero].numero_provisional ? 'OP por numerar' : `OP ${d.ops[o.numero].numero}`}</div>}</td><td>{o.cliente}</td><td>{o.proyecto}</td><td className="tenue">{o.linea}</td>
           <td><Badge tone={o.prioridad === 'Alta' ? 'bad' : o.prioridad === 'Media' ? 'warn' : 'muted'}>{o.prioridad || '—'}</Badge></td>
           <td><Entrega o={o} hoy={hoy} /></td>
           <td>{o.disenador1 || <Badge tone="warn">Sin asignar</Badge>}{o.disenador2 ? <div className="tenue">{o.disenador2}</div> : null}</td>
@@ -425,7 +424,7 @@ function ModalDetalle({ ot, d, hoy, gestor, setModal, ...ctx }) {
         {fila('Fecha de cierre', fechaCorta(o.fecha_cierre))}
         {fila('Horas totales', num(d.totales[o.numero] || 0, 1))}
         {fila('Orden de producción', d.ops[o.numero]
-          ? <><b>OP {d.ops[o.numero].numero}</b> <Badge tone={d.ops[o.numero].estado === 'en_diseno' ? 'warn' : 'info'}>{ESTADO_OP[d.ops[o.numero].estado] || d.ops[o.numero].estado}</Badge>{(gestor || esMia(o, ctx.yo)) && <> · <a href={`#/diseno/op/${d.ops[o.numero].id}`}>abrir documentación</a></>}{gestor && <> · <a href={`#/op/${d.ops[o.numero].id}`}>abrir en Producción</a></>}</>
+          ? <><b>{d.ops[o.numero].numero_provisional ? 'OP creada (el número lo asigna el Administrador al aprobar)' : `OP ${d.ops[o.numero].numero}`}</b> <Badge tone={d.ops[o.numero].estado === 'en_diseno' ? 'warn' : 'info'}>{ESTADO_OP[d.ops[o.numero].estado] || d.ops[o.numero].estado}</Badge>{(gestor || esMia(o, ctx.yo)) && <> · <a href={`#/diseno/op/${d.ops[o.numero].id}`}>abrir documentación</a></>}{gestor && <> · <a href={`#/op/${d.ops[o.numero].id}`}>abrir en Producción</a></>}</>
           : puedeCrearOP(o, { gestor, ...ctx }) ? <button className="btn btn-sm" onClick={() => { ctx.setError(''); setModal({ tipo: 'crear-op', ot: o }) }}>+ Crear OP de esta OT</button> : null)}
         {fila('Observaciones', o.observaciones ? <span style={{ whiteSpace: 'pre-wrap' }}>{o.observaciones}</span> : null)}
       </tbody></table>
@@ -446,21 +445,17 @@ function ModalDetalle({ ot, d, hoy, gestor, setModal, ...ctx }) {
 // ---------- Crear la OP de Producción desde una OT (el diseñador digita el número: decisión 1) ----------
 const puedeCrearOP = (o, { gestor, rol, yo }) => gestor || (['disenador', 'planeador'].includes(rol) && esMia(o, yo))
 function ModalCrearOP({ ot, gestor, error, setError, setOk, recargar, onClose }) {
-  const [numero, setNumero] = useState('')
-  const [fecha, setFecha] = useState(ot.f_entrega_cliente || '')
   const [enlazar, setEnlazar] = useState('')
   const [libres, setLibres] = useState([])
   const [enviando, setEnviando] = useState(false)
-  const repetida = useOPExistente(numero)
   useEffect(() => { if (gestor) q(sb.from('ordenes').select('id, numero, proyecto, cliente, estado').is('diseno_ot', null).not('estado', 'in', '(anulada,entregada)').order('creado', { ascending: false })).then(setLibres).catch(() => {}) }, [gestor])
+  // El número de OP y la fecha de compromiso los asigna el Administrador al aprobar el trabajo del diseñador
   const crear = async (e) => {
     e.preventDefault(); setError(''); setOk('')
-    if (!numero.trim()) return setError('Escribe el número de la OP.')
-    if (repetida) return
     setEnviando(true)
     try {
-      await q(sb.rpc('crear_op_desde_ot', { p_ot: ot.numero, p_numero: numero.trim(), p_fecha_compromiso: fecha || null }))
-      setOk(`OP ${numero.trim()} creada desde ${ot.numero}. Queda «En diseño»: no sale en planta hasta liberarla.`); recargar(); onClose()
+      await q(sb.rpc('crear_op_desde_ot', { p_ot: ot.numero }))
+      setOk(`OP creada desde ${ot.numero}. Queda «En diseño»; el número y la fecha de compromiso los asigna el Administrador al aprobar.`); recargar(); onClose()
     } catch (err) { setError(err.message) } finally { setEnviando(false) }
   }
   const unir = async () => {
@@ -471,13 +466,9 @@ function ModalCrearOP({ ot, gestor, error, setError, setOk, recargar, onClose })
     <Modal titulo={`Crear la OP de ${ot.numero}`} onClose={onClose} ancho={600}>
       <form onSubmit={crear}>
         <p className="tenue pequeño" style={{ marginTop: 0 }}>Cliente, proyecto, comercial y prioridad se copian de la OT ({ot.cliente} – {ot.proyecto}). La OP nace «En diseño»: no aparece en tablets, programación ni indicadores hasta que se libere.</p>
-        <div className="fila3">
-          <label>Número de OP *<input value={numero} onChange={(e) => setNumero(e.target.value)} placeholder="Ej. 3950" autoFocus /></label>
-          <label>Fecha compromiso<input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
-        </div>
-        {repetida && <Aviso>Ya existe la OP {repetida.numero} ({repetida.proyecto} · {repetida.cliente}). No se puede repetir el número.</Aviso>}
+        <p className="pequeño">Mientras se documenta, la OP se identifica con la OT ({ot.numero}). El <b>número de OP</b> y la <b>fecha de compromiso</b> los pone el Administrador cuando apruebe el trabajo.</p>
         <Aviso>{error}</Aviso>
-        <div className="acciones"><button type="button" className="btn btn-sec" onClick={onClose}>Cancelar</button><button className="btn btn-ok" disabled={enviando || !!repetida}>{enviando ? 'Creando…' : 'Crear OP'}</button></div>
+        <div className="acciones"><button type="button" className="btn btn-sec" onClick={onClose}>Cancelar</button><button className="btn btn-ok" disabled={enviando}>{enviando ? 'Creando…' : 'Crear OP'}</button></div>
       </form>
       {gestor && libres.length > 0 && <div style={{ marginTop: 16, borderTop: '1px solid var(--linea)', paddingTop: 12 }}>
         <b className="pequeño">O enlazar una OP que ya existe</b>

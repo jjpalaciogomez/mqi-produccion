@@ -7,7 +7,7 @@ import { Stage, Layer, Rect, Text, Line, Arrow, Ellipse, Image as KImage, Group,
 import { sb, q } from '../../supabase.js'
 import { useEnVivo } from '../../vivo.js'
 import { Aviso, Cargando } from '../../ui.jsx'
-import { reglasDoc, textoDato, nombreArea, TIPOS_MAT } from './OrdenesOP.jsx'
+import { reglasDoc, textoDato, nombreArea, TIPOS_MAT, etiquetaOP } from './OrdenesOP.jsx'
 
 // Tamaño de página en puntos de pantalla (96 ppp): A4 = 297 × 210 mm
 export const FORMATO_PX = { A4H: [1123, 794], A4V: [794, 1123], A3H: [1587, 1123], A3V: [1123, 1587] }
@@ -168,7 +168,7 @@ export default function MesaTrabajo({ docId, perfil, gestor, puedeOP, soloLectur
       try {
         const doc = await q(sb.from('op_documentos').select('*').eq('id', docId).single())
         const [orden, item, plantilla, cat, pags, archivos] = await Promise.all([
-          q(sb.from('ordenes').select('id, numero, cliente, proyecto').eq('id', doc.orden_id).single()),
+          q(sb.from('ordenes').select('id, numero, numero_provisional, diseno_ot, cliente, proyecto').eq('id', doc.orden_id).single()),
           q(sb.from('items').select('id, numero, descripcion, cantidad').eq('id', doc.item_id).single()),
           doc.plantilla_id ? q(sb.from('plantillas_op').select('*').eq('id', doc.plantilla_id).maybeSingle()) : null,
           q(sb.from('catalogo_tecnico').select('id, tipo, nombre, codigo')),
@@ -486,7 +486,7 @@ export default function MesaTrabajo({ docId, perfil, gestor, puedeOP, soloLectur
       <div className={`mesa${edicion ? '' : ' lectura'}`}>
         {/* Barra superior: proyecto, ítem, área, estado y acciones */}
         <div className="mesa-sup">
-          <div className="mesa-tit"><b>OP {d.orden.numero} · Ítem {d.item.numero} · {nombreArea(d.doc.area)}</b><span>{d.item.descripcion} · {d.orden.cliente} · versión {d.doc.version}</span></div>
+          <div className="mesa-tit"><b>OP {etiquetaOP(d.orden)} · Ítem {d.item.numero} · {nombreArea(d.doc.area)}</b><span>{d.item.descripcion} · {d.orden.cliente} · versión {d.doc.version}</span></div>
           {edicion && <div className="mesa-grupo"><button className="btn-mini" onClick={deshacer} disabled={!pasado.current.length} title="Deshacer (Ctrl+Z)">↶</button><button className="btn-mini" onClick={rehacer} disabled={!futuro.current.length} title="Rehacer (Ctrl+Y)">↷</button></div>}
           <div className="mesa-grupo">
             <button className="btn-mini" onClick={() => setZoom(Math.max(0.2, z / 1.2))} title="Alejar (Ctrl + rueda)">−</button>
@@ -522,7 +522,7 @@ export default function MesaTrabajo({ docId, perfil, gestor, puedeOP, soloLectur
                 <Rect name="fondo" width={W} height={H} fill="#ffffff" />
                 <Rect name="fondo" x={MARGEN} y={MARGEN} width={W - 2 * MARGEN} height={ENCABEZADO - 8} fill="#f8fafc" stroke="#cbd5e1" dash={[6, 5]} strokeWidth={1} listening={false} />
                 <Text x={MARGEN} y={MARGEN + ENCABEZADO / 2 - 12} width={W - 2 * MARGEN} align="center" fill="#94a3b8" fontSize={13} listening={false}
-                  text={`Encabezado automático: OP ${d.orden.numero} · Ítem ${d.item.numero} · ${nombreArea(d.doc.area)} · página ${actual + 1} de ${paginas.length}`} />
+                  text={`Encabezado automático: OP ${etiquetaOP(d.orden)} · Ítem ${d.item.numero} · ${nombreArea(d.doc.area)} · página ${actual + 1} de ${paginas.length}`} />
                 {edicion && <Rect x={MARGEN} y={MARGEN} width={W - 2 * MARGEN} height={H - 2 * MARGEN} stroke="#e2e8f0" dash={[4, 6]} strokeWidth={1} listening={false} />}
                 {pag.elementos.map((el) => (
                   <Elemento key={el.id} el={el} ctx={ctx} editable={edicion} herramienta={herr} seleccionado={sel.includes(el.id)}

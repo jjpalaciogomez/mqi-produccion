@@ -7,6 +7,7 @@ import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react
 import { sb, q } from '../../supabase.js'
 import { useEnVivo } from '../../vivo.js'
 import { Aviso, Badge, Cargando, Modal, ESTADO_OP, fmtFecha, fmtNum } from '../../ui.jsx'
+import { useOPExistente } from '../../numeroOP.js'
 // La mesa de trabajo (lienzo) se carga solo cuando se abre, para no hacer más pesada la app en las tablets
 const MesaTrabajo = lazy(() => import('./MesaTrabajo.jsx'))
 
@@ -22,6 +23,8 @@ export const TIPOS_MAT = [['material', 'Material'], ['herraje', 'Herraje'], ['ac
 const EVENTO = { enviada: 'Enviada a revisión', aprobada: 'Aprobada', devuelta: 'Devuelta', liberada: 'Liberada a producción' }
 const ORDEN_AREA = ['MADERA', 'METAL', 'ACRILICO', 'GRAN FORMATO', 'PINTURA', 'TERCEROS', 'INSTALACION']
 
+// Número de OP para mostrar: mientras el Administrador no lo asigna, la OP se identifica por su OT
+export const etiquetaOP = (o) => (!o ? '' : o.numero_provisional ? `sin número (${o.diseno_ot || o.numero})` : o.numero)
 export const nombreArea = (a) => (a === 'TERCEROS' ? 'Terceros (remisión)' : a === 'GRAN FORMATO' ? 'Gran formato' : a === 'ACRILICO' ? 'Acrílico'
   : a === 'INSTALACION' ? 'Instalación' : a ? a.charAt(0) + a.slice(1).toLowerCase() : '')
 const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '')
@@ -152,12 +155,14 @@ export function ModalDocumento({ docId, perfil, gestor, puedeOP, soloLectura, on
   const [obs, setObs] = useState('')
   const [ocupado, setOcupado] = useState(false)
   const [mesa, setMesa] = useState(false)
+  const [asig, setAsig] = useState({ numero: '', fecha: '' }) // número de OP y fecha de compromiso que pone el Administrador al aprobar
+  const repetida = useOPExistente(asig.numero, d?.orden?.id)
 
   const cargar = useCallback(async () => {
     try {
       const doc = await q(sb.from('op_documentos').select('*').eq('id', docId).single())
       const [orden, item, plantilla, cat, datos, mats, bit, pasos, paginas] = await Promise.all([
-        q(sb.from('ordenes').select('id, numero, cliente, proyecto, estado, diseno_ot, fecha_compromiso').eq('id', doc.orden_id).single()),
+        q(sb.from('ordenes').select('id, numero, numero_provisional, cliente, proyecto, estado, diseno_ot, fecha_compromiso').eq('id', doc.orden_id).single()),
         q(sb.from('items').select('id, numero, descripcion, cantidad').eq('id', doc.item_id).single()),
         doc.plantilla_id ? q(sb.from('plantillas_op').select('*').eq('id', doc.plantilla_id).maybeSingle()) : null,
         q(sb.from('catalogo_tecnico').select('*').order('orden').order('nombre')),
@@ -169,6 +174,7 @@ export function ModalDocumento({ docId, perfil, gestor, puedeOP, soloLectura, on
         q(sb.from('op_paginas').select('id, orden, nombre, miniatura, elementos').eq('documento_id', docId).order('orden')),
       ])
       setD({ doc, orden, item, plantilla, cat, bit, pasos, paginas })
+      setAsig((x) => (x.numero || x.fecha ? x : { numero: orden.numero_provisional ? '' : orden.numero, fecha: orden.fecha_compromiso || '' }))
       setF({ datos: Object.fromEntries(datos.map((x) => [x.clave, x])), mats, checklist: doc.checklist || {}, notas: doc.notas || '', formato: doc.formato })
       setSucio(false); setError('')
     } catch (e) { setError(e.message) }
@@ -221,10 +227,16 @@ export function ModalDocumento({ docId, perfil, gestor, puedeOP, soloLectura, on
   if (!soloLectura && puedeOP && EDITABLE.includes(doc.estado)) acciones.push(
     <button key="e" className="btn" disabled={ocupado || falta.length > 0} title={falta.length ? `Falta: ${falta.join(', ')}` : ''}
       onClick={() => hacer(async () => { if (sucio) await guardar(); await q(sb.rpc('enviar_documento', { p_doc: doc.id, p_obs: obs || null })) }, 'Enviada a revisión del Administrador.')}>Enviar a revisión</button>)
+  // Al aprobar, si la OP aún no tiene número, el Administrador le asigna número y fecha de compromiso
+  const pideNumero = !soloLectura && admin && doc.estado === 'pendiente_revision' && (orden.numero_provisional || !orden.fecha_compromiso)
+  const faltaNumero = pideNumero && (!asig.numero.trim() || !asig.fecha || !!repetida)
+  const asignar = async () => { if (pideNumero) await q(sb.rpc('asignar_numero_op', { p_orden: orden.id, p_numero: asig.numero.trim(), p_fecha_compromiso: asig.fecha })) }
   if (!soloLectura && admin && doc.estado === 'pendiente_revision') {
-    acciones.push(<button key="a" className="btn" disabled={ocupado || falta.length > 0} onClick={() => hacer(async () => { if (sucio) await guardar(); await q(sb.rpc('aprobar_documento', { p_doc: doc.id, p_obs: obs || null })) }, 'Orden aprobada.')}>Aprobar</button>)
-    acciones.push(<button key="al" className="btn btn-ok" disabled={ocupado || falta.length > 0} onClick={() => hacer(async () => {
+    acciones.push(<button key="a" className="btn" disabled={ocupado || falta.length > 0 || faltaNumero} title={faltaNumero ? 'Escribe el número de OP y la fecha de compromiso' : ''}
+      onClick={() => hacer(async () => { if (sucio) await guardar(); await asignar(); await q(sb.rpc('aprobar_documento', { p_doc: doc.id, p_obs: obs || null })) }, pideNumero ? `Orden aprobada. La OP quedó con el número ${asig.numero.trim()}.` : 'Orden aprobada.')}>Aprobar</button>)
+    acciones.push(<button key="al" className="btn btn-ok" disabled={ocupado || falta.length > 0 || faltaNumero} title={faltaNumero ? 'Escribe el número de OP y la fecha de compromiso' : ''} onClick={() => hacer(async () => {
       if (sucio) await guardar()
+      await asignar()
       await q(sb.rpc('aprobar_documento', { p_doc: doc.id, p_obs: obs || null })); await q(sb.rpc('liberar_documentos', { p_docs: [doc.id] }))
     }, 'Orden aprobada y liberada a producción.')}>Aprobar y liberar</button>)
   }
@@ -247,7 +259,7 @@ export function ModalDocumento({ docId, perfil, gestor, puedeOP, soloLectura, on
   }, {}))
 
   return (
-    <Modal titulo={`OP ${orden.numero} · Ítem ${item.numero} · ${nombreArea(doc.area)}`} onClose={salir} ancho={1120}>
+    <Modal titulo={`OP ${etiquetaOP(orden)} · Ítem ${item.numero} · ${nombreArea(doc.area)}`} onClose={salir} ancho={1120}>
       <div className="doc-cab">
         <div><span className="tenue pequeño">Proyecto</span><b>{orden.proyecto || '—'}</b><span className="tenue pequeño">{orden.cliente}</span></div>
         <div><span className="tenue pequeño">Ítem</span><b>{item.descripcion}</b><span className="tenue pequeño">Cantidad {fmtNum(item.cantidad, 2)}</span></div>
@@ -346,6 +358,16 @@ export function ModalDocumento({ docId, perfil, gestor, puedeOP, soloLectura, on
         falta.length ? <div className="doc-falta"><b>Para enviar o liberar falta:</b> {falta.join(' · ')}</div>
           : <div className="doc-falta ok">✓ Tiene todo lo que pide la plantilla{doc.estado === 'pendiente_revision' ? '; queda la revisión del Administrador.' : '.'}</div>
       )}
+      {pideNumero && (
+        <div className="doc-asignar">
+          <b>{orden.numero_provisional ? 'Esta OP aún no tiene número.' : 'Esta OP no tiene fecha de compromiso.'}</b> Al aprobar quedan asignados:
+          <div className="fila3" style={{ marginTop: 8 }}>
+            <label>Número de OP *<input value={asig.numero} onChange={(e) => setAsig({ ...asig, numero: e.target.value })} placeholder={orden.numero_provisional ? 'Ej. 3950' : orden.numero} /></label>
+            <label>Fecha de compromiso *<input type="date" value={asig.fecha} onChange={(e) => setAsig({ ...asig, fecha: e.target.value })} /></label>
+          </div>
+          {repetida && <Aviso>Ya existe la OP {repetida.numero} ({repetida.proyecto} · {repetida.cliente}). No se puede repetir el número.</Aviso>}
+        </div>
+      )}
       {pideObs && (
         <label className="pequeño" style={{ display: 'block', marginTop: 10 }}>Observación {admin && ['pendiente_revision', 'aprobada'].includes(doc.estado) ? '(obligatoria para devolver)' : '(opcional, queda en la bitácora)'}
           <textarea rows={2} value={obs} onChange={(e) => setObs(e.target.value)} style={{ width: '100%' }} />
@@ -413,7 +435,7 @@ export default function OrdenesOP({ vista, perfil, gestor, ots }) {
   const [abierto, setAbierto] = useState(null)
   const cargar = useCallback(async () => {
     try {
-      const ordenes = await q(sb.from('ordenes').select('id, numero, cliente, proyecto, estado, diseno_ot, fecha_compromiso, requiere_documentacion, creado')
+      const ordenes = await q(sb.from('ordenes').select('id, numero, numero_provisional, cliente, proyecto, estado, diseno_ot, fecha_compromiso, requiere_documentacion, creado')
         .or('requiere_documentacion.eq.true,diseno_ot.not.is.null').order('creado', { ascending: false }))
       const ids = ordenes.map((o) => o.id)
       const [docs, items] = ids.length ? await Promise.all([
@@ -447,7 +469,7 @@ export default function OrdenesOP({ vista, perfil, gestor, ots }) {
         <thead><tr><th>OP</th><th>Proyecto</th><th>Ítem</th><th>Área</th><th>{fecha[0]}</th><th>Estado</th></tr></thead>
         <tbody>{filas.map((x) => { const o = opDe(x.orden_id), it = itemDe(x.item_id); return (
           <tr key={x.id} onClick={() => { setError(''); setOk(''); setAbierto(x.id) }}>
-            <td><b>{o?.numero}</b><div className="tenue pequeño">{o?.diseno_ot}</div></td><td>{o?.proyecto}<div className="tenue pequeño">{o?.cliente}</div></td>
+            <td><b>{etiquetaOP(o)}</b><div className="tenue pequeño">{o?.diseno_ot}</div></td><td>{o?.proyecto}<div className="tenue pequeño">{o?.cliente}</div></td>
             <td>{it ? `${it.numero} · ${it.descripcion}` : ''}</td><td><b>{nombreArea(x.area)}</b></td>
             <td className="tenue pequeño">{fechaHora(x[fecha[1]])}</td>
             <td><EstadoDoc e={x.estado} />{x.estado === 'devuelta' && x.observacion_revision && <div className="pequeño tenue">{x.observacion_revision}</div>}</td>
@@ -487,7 +509,7 @@ export default function OrdenesOP({ vista, perfil, gestor, ots }) {
             const ds = docsDe(o)
             return (
               <tr key={o.id} onClick={() => { window.location.hash = `#/diseno/op/${o.id}` }}>
-                <td><b>{o.numero}</b></td><td>{o.diseno_ot || <span className="tenue">—</span>}</td>
+                <td><b>{o.numero_provisional ? <span className="tenue">Por asignar</span> : o.numero}</b></td><td>{o.diseno_ot || <span className="tenue">—</span>}</td>
                 <td>{o.cliente}<div className="tenue pequeño">{o.proyecto}</div></td>
                 <td><Badge tone={o.estado === 'en_diseno' ? 'warn' : 'info'}>{ESTADO_OP[o.estado] || o.estado}</Badge></td>
                 <td>{!ds.length ? <span className="tenue pequeño">Sin ítems todavía</span> : (
