@@ -55,6 +55,8 @@ export default function OrdenDetalle({ id, perfil, gestor, modoDiseno }) {
   if (!d) return <Cargando />
   const { orden } = d
   const ev = evaluarOP(orden, d.tareas.filter((t) => t.estado !== 'omitida'), d.prog)
+  // El diseñador solo ve su espacio de trabajo: ítems, productos y mesa de trabajo (nada de procesos, tiempos ni avance de planta)
+  const disenador = modoDiseno && !gestor
 
   return (
     <div>
@@ -65,7 +67,7 @@ export default function OrdenDetalle({ id, perfil, gestor, modoDiseno }) {
           <div className="tenue">{orden.proyecto}{orden.comercial ? ` · Comercial: ${orden.comercial}` : ''}</div>
         </div>
         <div className="titulo-acciones">
-          <BotonAyuda clave={vista === 'mapa' ? 'mapa' : 'op'} rol={perfil.rol} />
+          {!disenador && <BotonAyuda clave={vista === 'mapa' ? 'mapa' : 'op'} rol={perfil.rol} />}
           {gestor && <button className="btn btn-sec" title="Aplica los estándares y dificultades vigentes a los pasos que no han terminado" onClick={async () => {
             if (!window.confirm('¿Recalcular el tiempo estándar de esta OP con los estándares vigentes? Los pasos ya terminados no cambian.')) return
             const { error } = await sb.rpc('recalcular_estandares', { p_orden: orden.id })
@@ -78,20 +80,20 @@ export default function OrdenDetalle({ id, perfil, gestor, modoDiseno }) {
         </div>
       </div>
 
-      <div className="kpis">
+      {!disenador && <div className="kpis">
         <div className="kpi"><span>Compromiso</span><b>{fmtFecha(orden.fecha_compromiso)}</b></div>
         <div className="kpi"><span>Cumplimiento según programación</span><b><span className={`badge badge-${ev.tono}`}>{ev.texto}</span></b></div>
         <div className="kpi"><span>Estado</span><b>{ESTADO_OP[orden.estado]}</b></div>
         <div className="kpi"><span>Avance</span><b><Barra pct={orden.avance_pct} /></b></div>
         <div className="kpi"><span>Trabajo estándar</span><b>{fmtMin(orden.min_std_terminado)} / {fmtMin(orden.min_std_total)}</b></div>
-      </div>
+      </div>}
       {estaOculta(orden) && (
         <div className="aviso-oculta">
           <span>👁 Esta OP está <b>oculta {orden.oculta_hasta === SIN_FECHA ? 'hasta que la vuelvas a mostrar' : `hasta el ${fmtFecha(orden.oculta_hasta)}`}</b>: no sale en el tablero, la programación ni las tablets.</span>
           {gestor && <button className="btn btn-sm" onClick={async () => { const { error } = await sb.from('ordenes').update({ oculta_hasta: null }).eq('id', orden.id); if (error) setError(error.message); else cargar() }}>Mostrar ahora</button>}
         </div>
       )}
-      {orden.areas_cerradas?.length > 0 && orden.estado !== 'terminada' && (
+      {!disenador && orden.areas_cerradas?.length > 0 && orden.estado !== 'terminada' && (
         <div className="aviso-oculta">
           <span>✓ Áreas terminadas a mano: {orden.areas_cerradas.map((a) => (
             <span key={a} className="area-cerrada"><b>{a.toLowerCase()}</b>{gestor && <button className="btn-link pequeño" onClick={async () => {
@@ -102,7 +104,7 @@ export default function OrdenDetalle({ id, perfil, gestor, modoDiseno }) {
           ))}{orden.cierre_nota ? <span className="tenue pequeño"> · {orden.cierre_nota}</span> : null}</span>
         </div>
       )}
-      {orden.cierre_manual && orden.estado === 'terminada' && (
+      {!disenador && orden.cierre_manual && orden.estado === 'terminada' && (
         <div className="aviso-oculta">
           <span>✓ Esta OP se <b>terminó a mano</b>{orden.cierre_nota ? `: ${orden.cierre_nota}` : ''}. Los pasos que faltaban quedaron terminados.</span>
           {gestor && <button className="btn btn-sm" onClick={async () => {
@@ -114,12 +116,13 @@ export default function OrdenDetalle({ id, perfil, gestor, modoDiseno }) {
       )}
       {orden.notas && <p className="notas-op">{orden.notas}</p>}
       {!modoDiseno && ev.alertas.length > 0 && <div className="alertas-op">{ev.alertas.map((a, i) => <div key={i} className={`alerta-op t-${a.tono}`}>{a.tono === 'bad' ? '⚠' : '•'} {a.texto}</div>)}</div>}
-      {orden.estado === 'en_diseno' && vista !== 'docs' && (
+      {!disenador && orden.estado === 'en_diseno' && vista !== 'docs' && (
         <div className="aviso-oculta"><span>✎ Esta OP está <b>en Diseño</b>: no sale en tablets, programación ni indicadores hasta que el Administrador libere la orden de cada área (pestaña «Documentación técnica»).</span></div>
       )}
       {!modoDiseno && <HorasPorArea tareas={d.tareas} prog={d.prog} />}
       <Aviso>{error}</Aviso>
 
+      {disenador ? <TrabajoDiseno d={d} perfil={perfil} recargar={cargar} setError={setError} /> : <>
       <div className="segmentado pestañas">
         <button className={vista === 'estructura' ? 'sel' : ''} onClick={() => setVista('estructura')}>Ítems y pasos</button>
         <button className={vista === 'mapa' ? 'sel' : ''} onClick={() => setVista('mapa')}>Mapa del proyecto</button>
@@ -130,6 +133,7 @@ export default function OrdenDetalle({ id, perfil, gestor, modoDiseno }) {
         : vista === 'mapa'
         ? <Mapa orden={orden} items={d.items} comps={d.comps} tareas={d.tareas} productos={d.productos} />
         : <RegistrosCtx.Provider value={d.registros}><Estructura d={d} gestor={gestor} perfil={perfil} recargar={cargar} setError={setError} /></RegistrosCtx.Provider>}
+      </>}
 
       {modal === 'editar' && <EditarOP orden={orden} onClose={() => setModal(null)} onSaved={() => { setModal(null); cargar() }} />}
       {modal === 'ocultar' && <OcultarOP orden={orden} nBloques={d.prog.length} onClose={() => setModal(null)} onSaved={() => { setModal(null); cargar() }} />}
@@ -176,6 +180,112 @@ function Estructura({ d, gestor, perfil, recargar, setError }) {
       {editaOP && (nuevoItem
         ? <FormItem orden={orden} items={items} onClose={() => setNuevoItem(false)} accion={accion} />
         : <button className="btn" onClick={() => setNuevoItem(true)}>+ Agregar ítem</button>)}
+    </div>
+  )
+}
+
+// ---------- Espacio de trabajo del diseñador ----------
+// Lista de ítems a la izquierda; a la derecha el ítem elegido: sus productos (con medidas) y sus órdenes por área,
+// desde donde se abre la mesa de trabajo. Sin procesos, tiempos, avance ni mapa de planta.
+const ESTADO_CORTO = { borrador: 'Borrador', en_elaboracion: 'En elaboración', pendiente_revision: 'En revisión', devuelta: 'Devuelta', aprobada: 'Aprobada', liberada: 'Liberada' }
+function TrabajoDiseno({ d, perfil, recargar, setError }) {
+  const { orden, items, comps, tareas, productos, rutas, difs, puedeOP, docs } = d
+  const clave = `mqi-dis-item-${orden.id}`
+  const [sel, setSel] = useState(() => { try { return localStorage.getItem(clave) || null } catch { return null } })
+  const [nuevoItem, setNuevoItem] = useState(false)
+  const [editando, setEditando] = useState(false)
+  const [agregando, setAgregando] = useState(false)
+  const [editComp, setEditComp] = useState(null)
+  const it = items.find((x) => x.id === sel) || items[0] || null
+  // Al crear un ítem queda elegido para empezar a trabajarlo
+  const [cuantos, setCuantos] = useState(items.length)
+  useEffect(() => {
+    if (items.length > cuantos) { const nuevo = items.reduce((m, x) => (x.numero > m.numero ? x : m), items[0]); setSel(nuevo.id); try { localStorage.setItem(clave, nuevo.id) } catch { /* sin almacenamiento */ } }
+    setCuantos(items.length)
+  }, [items, cuantos, clave])
+  useEffect(() => { setEditando(false); setAgregando(false); setEditComp(null) }, [it?.id])
+  const elegir = (id) => { setSel(id); setNuevoItem(false); try { localStorage.setItem(clave, id) } catch { /* sin almacenamiento */ } }
+  const prodPorCod = useMemo(() => Object.fromEntries(productos.map((p) => [p.codigo, p])), [productos])
+  const activos = useMemo(() => productos.filter((p) => p.activo), [productos])
+  const editaItem = (x) => puedeOP
+    && !docs.some((y) => y.item_id === x.id && (['pendiente_revision', 'aprobada', 'liberada'].includes(y.estado) || y.version_liberada))
+    && !tareas.some((t) => t.item_id === x.id && ['en_curso', 'pausada', 'terminada'].includes(t.estado))
+  const accion = async (fn) => {
+    try {
+      await fn()
+      if (orden.requiere_documentacion) await sb.rpc('proponer_documentos', { p_orden: orden.id })
+      await recargar()
+    } catch (e) { setError(e.message) }
+  }
+  const edita = it ? editaItem(it) : false
+  const cs = it ? comps.filter((c) => c.item_id === it.id) : []
+  const sincronizar = () => q(sb.rpc('sincronizar_item', { p_item: it.id }))
+  const docsDe = (x) => docs.filter((y) => y.item_id === x.id)
+
+  return (
+    <div className="trabajo-dis">
+      <aside className="tarjeta trabajo-items">
+        <div className="trabajo-items-cab"><b>Ítems</b>{puedeOP && <button className="btn btn-sm" onClick={() => setNuevoItem(true)}>+ Nuevo ítem</button>}</div>
+        {!items.length && !nuevoItem && <p className="tenue pequeño">Aún no hay ítems. Un ítem es lo que se entrega al cliente (una mesa, un aviso, un stand). Crea el primero para empezar.</p>}
+        <ul>{items.map((x) => {
+          const ds = docsDe(x)
+          return (
+            <li key={x.id} className={it?.id === x.id && !nuevoItem ? 'sel' : ''} onClick={() => elegir(x.id)}>
+              <span className="trabajo-num">{String(x.numero).padStart(2, '0')}</span>
+              <span className="trabajo-desc">{x.descripcion}<small className="tenue">× {fmtNum(x.cantidad, 2)}{ds.length ? ` · ${ds.length} ${ds.length === 1 ? 'área' : 'áreas'}` : ' · sin productos'}</small>
+                {ds.length > 0 && <small className="trabajo-estados">{[...new Set(ds.map((y) => y.estado))].map((e) => <span key={e} className={`trabajo-est est-${e}`}>{ESTADO_CORTO[e] || e}</span>)}</small>}
+              </span>
+            </li>
+          )
+        })}</ul>
+      </aside>
+
+      <div className="trabajo-detalle">
+        {nuevoItem ? <FormItem orden={orden} items={items} sinTiempos onClose={() => setNuevoItem(false)} accion={accion} />
+          : !it ? <div className="vacio">Crea un ítem para empezar a trabajar.</div> : <>
+          <section className="tarjeta">
+            {editando ? <FormItem inicial={it} sinTiempos onClose={() => setEditando(false)} accion={accion} /> : (
+              <div className="item-cab">
+                <h2 className="item-tit"><small>Ítem {it.numero}</small>{it.descripcion} <span className="tenue">× {fmtNum(it.cantidad, 2)}</span></h2>
+                {edita && <button className="btn-link" onClick={() => setEditando(true)}>Editar ítem</button>}
+                {edita && <button className="btn-link peligro" onClick={() => {
+                  if (!window.confirm(`¿Borrar el ítem ${it.numero} (${it.descripcion}) con sus productos y su documentación?`)) return
+                  accion(() => q(sb.from('items').delete().eq('id', it.id)))
+                }}>Borrar ítem</button>}
+                {!edita && puedeOP && <span className="tenue pequeño">Bloqueado: tiene órdenes en revisión, aprobadas o liberadas</span>}
+              </div>
+            )}
+            <h4 className="trabajo-sub">Productos del ítem</h4>
+            {!cs.length && <p className="tenue pequeño">Agrega los productos estándar que forman el ítem: con ellos el sistema crea una orden por cada área.</p>}
+            {cs.map((c) => {
+              const prod = prodPorCod[c.producto]
+              if (editComp === c.id) return <FormComponente key={c.id} item={it} productos={activos} rutas={rutas} difs={difs} inicial={c} sinTiempos
+                onClose={() => setEditComp(null)} accion={accion} sincronizar={sincronizar} />
+              const medidas = textoMedidas(prod?.medida, c.ancho, c.profundidad, c.alto)
+              return (
+                <div key={c.id} className="componente">
+                  <div className="comp-cab">
+                    <b>{c.producto}</b> {prod?.nombre}
+                    {medidas ? <> · <b>{medidas}</b></> : prod?.medida !== 'UNIDAD' && <span className="etq etq-alerta">faltan medidas</span>}
+                    <span className="tenue"> · {fmtNum(c.cantidad, 2)} por ítem = {fmtNum(Number(c.cantidad || 1) * Number(it.cantidad || 1), 2)} und</span>
+                    {c.descripcion && <span className="tenue"> · {c.descripcion}</span>}
+                    {edita && <button className="btn-link" onClick={() => setEditComp(c.id)}>Editar</button>}
+                    {edita && <button className="btn-link peligro" onClick={() => accion(async () => { await q(sb.from('componentes').delete().eq('id', c.id)); await sincronizar() })}>Quitar</button>}
+                  </div>
+                </div>
+              )
+            })}
+            {edita && (agregando
+              ? <FormComponente item={it} productos={activos} rutas={rutas} difs={difs} sinTiempos onClose={() => setAgregando(false)} accion={accion} sincronizar={sincronizar} />
+              : <button className="btn btn-sec btn-sm" style={{ marginTop: 10 }} onClick={() => setAgregando(true)}>+ Agregar producto a este ítem</button>)}
+          </section>
+          <section className="tarjeta">
+            <h4 className="trabajo-sub" style={{ marginTop: 0 }}>Órdenes por área · mesa de trabajo</h4>
+            <p className="tenue pequeño" style={{ marginTop: 0 }}>Abre la orden de cada área para completar sus datos y armar sus páginas en la mesa de trabajo. Cuando esté lista, envíala a revisión.</p>
+            <DocumentosOP orden={orden} items={[it]} perfil={perfil} gestor={false} puedeOP={puedeOP} soloItem />
+          </section>
+        </>}
+      </div>
     </div>
   )
 }
@@ -410,7 +520,7 @@ function TablaTareas({ tareas, gestor, perfil, accion }) {
 }
 
 // Crear o editar un ítem (lo que se entrega al cliente)
-function FormItem({ orden, items, inicial, onClose, accion }) {
+function FormItem({ orden, items, inicial, onClose, accion, sinTiempos }) {
   const [f, setF] = useState({ descripcion: inicial?.descripcion || '', cantidad: inicial ? String(inicial.cantidad) : '1' })
   const guardar = (e) => {
     e.preventDefault()
@@ -433,8 +543,8 @@ function FormItem({ orden, items, inicial, onClose, accion }) {
         <label>Descripción *<input value={f.descripcion} onChange={(e) => setF({ ...f, descripcion: e.target.value })} required placeholder="Ej. Mesas para clientes" autoFocus /></label>
         <label>Cantidad<input value={f.cantidad} onChange={(e) => setF({ ...f, cantidad: e.target.value })} inputMode="decimal" required /></label>
       </div>
-      <p className="nota">{inicial ? 'Al cambiar la cantidad se recalculan las unidades y el tiempo de los pasos que no han terminado.'
-        : 'Si el ítem lleva productos de varias familias (ej. Metal y Madera), el ensamble final se agrega solo.'}</p>
+      {!sinTiempos && <p className="nota">{inicial ? 'Al cambiar la cantidad se recalculan las unidades y el tiempo de los pasos que no han terminado.'
+        : 'Si el ítem lleva productos de varias familias (ej. Metal y Madera), el ensamble final se agrega solo.'}</p>}
       <div className="acciones"><button type="button" className="btn btn-sec" onClick={onClose}>Cancelar</button><button className="btn">{inicial ? 'Guardar' : 'Agregar ítem'}</button></div>
     </form>
   )
@@ -448,7 +558,7 @@ function AgregarComponente({ item, productos, rutas, difs, accion, sincronizar }
 }
 
 // Agregar o editar un producto dentro de un ítem: medidas, dificultad y unidades
-function FormComponente({ item, productos, rutas, difs, inicial, onClose, accion, sincronizar }) {
+function FormComponente({ item, productos, rutas, difs, inicial, onClose, accion, sincronizar, sinTiempos }) {
   const [f, setF] = useState({
     producto: inicial?.producto || '', cantidad: inicial ? String(inicial.cantidad) : '1', descripcion: inicial?.descripcion || '',
     ancho: inicial?.ancho ?? '', profundidad: inicial?.profundidad ?? '', alto: inicial?.alto ?? '', dificultad: inicial?.dificultad || 'MEDIO',
@@ -523,7 +633,7 @@ function FormComponente({ item, productos, rutas, difs, inicial, onClose, accion
         <div className="fila3">
           <label>Dificultad
             <select value={f.dificultad} onChange={set('dificultad')}>
-              {difs.map((d) => <option key={d.nivel} value={d.nivel}>{d.nombre} (×{fmtNum(d.multiplicador, 2)})</option>)}
+              {difs.map((d) => <option key={d.nivel} value={d.nivel}>{d.nombre}{sinTiempos ? '' : ` (×${fmtNum(d.multiplicador, 2)})`}</option>)}
             </select>
           </label>
           <label>Unidades por ítem<input value={f.cantidad} onChange={set('cantidad')} inputMode="decimal" required /></label>
@@ -534,10 +644,11 @@ function FormComponente({ item, productos, rutas, difs, inicial, onClose, accion
         <p className="nota">Dificultad {difs.find((d) => d.nivel === f.dificultad).nombre.toLowerCase()}: {difs.find((d) => d.nivel === f.dificultad).descripcion}</p>
       )}
 
-      {prod && pasos.some((r) => r.procesos?.es_maquina) && (
+      {!sinTiempos && prod && pasos.some((r) => r.procesos?.es_maquina) && (
         <p className="nota">La dificultad no aplica a los procesos de máquina ({pasos.filter((r) => r.procesos?.es_maquina).map((r) => r.procesos.nombre.toLowerCase()).join(', ')}): su tiempo sale del rendimiento de la máquina.</p>
       )}
-      {prod && (
+      {sinTiempos && prod && <p className="tenue pequeño">Total: {fmtNum(unidades, 2)} und</p>}
+      {!sinTiempos && prod && (
         <div className="previa-std">
           <div className="tenue pequeño">{ETIQUETA_MEDIDA[prod.medida]} · referencia: {prod.ref_descripcion || '—'} · total {fmtNum(unidades, 2)} und</div>
           {pasos.length === 0 ? <div className="tenue">Este producto no tiene ruta: no se crearán pasos.</div> : (
@@ -554,7 +665,7 @@ function FormComponente({ item, productos, rutas, difs, inicial, onClose, accion
       )}
       <div className="acciones">
         <button type="button" className="btn btn-sec" onClick={onClose}>Cancelar</button>
-        <button className="btn">{inicial ? 'Guardar y recalcular pasos' : 'Agregar y crear pasos'}</button>
+        <button className="btn">{sinTiempos ? (inicial ? 'Guardar' : 'Agregar producto') : inicial ? 'Guardar y recalcular pasos' : 'Agregar y crear pasos'}</button>
       </div>
     </form>
   )

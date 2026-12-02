@@ -58,7 +58,7 @@ export const textoDato = (c, x) => {
 // ===================================================================================
 // Pestaña "Documentación técnica" de una OP (en Producción y en Diseño)
 // ===================================================================================
-export function DocumentosOP({ orden, items, perfil, gestor, puedeOP }) {
+export function DocumentosOP({ orden, items, perfil, gestor, puedeOP, soloItem }) {
   const admin = perfil.rol === 'admin'
   const [d, setD] = useState(null)
   const [error, setError] = useState('')
@@ -100,7 +100,7 @@ export function DocumentosOP({ orden, items, perfil, gestor, puedeOP }) {
 
   return (
     <div className="docs-op">
-      {orden.requiere_documentacion ? (
+      {soloItem ? null : orden.requiere_documentacion ? (
         <p className="nota">{orden.estado === 'en_diseno'
           ? <>Esta OP está <b>en Diseño</b>: ninguna de sus áreas sale en tablets, programación ni indicadores hasta que el Administrador libere su orden.</>
           : <>Liberación por área: en las tablets y la programación solo salen las áreas con su orden <b>liberada</b>.</>}
@@ -109,28 +109,28 @@ export function DocumentosOP({ orden, items, perfil, gestor, puedeOP }) {
         <p className="nota">Esta OP no nació en Diseño: su documentación es opcional y no oculta nada en planta.</p>
       )}
       <div className="barra-horas">
-        <span className="chips">{ORDEN_ESTADOS.filter((e) => conteo[e]).map((e) => <span key={e}><EstadoDoc e={e} /> <b>{conteo[e]}</b></span>)}</span>
+        {!soloItem && <span className="chips">{ORDEN_ESTADOS.filter((e) => conteo[e]).map((e) => <span key={e}><EstadoDoc e={e} /> <b>{conteo[e]}</b></span>)}</span>}
         {(puedeOP || gestor) && <button className="btn btn-sm btn-sec empuja" onClick={() => { setError(''); setOk(''); proponer(true) }}
-          title="Crea las órdenes que falten según las áreas que tienen pasos en cada ítem">{d.docs.length ? 'Actualizar órdenes por área' : 'Crear órdenes por área'}</button>}
+          title="Crea las órdenes que falten según los productos de cada ítem">{d.docs.length ? 'Actualizar órdenes por área' : 'Crear órdenes por área'}</button>}
         {admin && aprobadas.length > 0 && <button className="btn btn-sm btn-ok" onClick={liberarAprobadas}>Liberar aprobadas ({aprobadas.length})</button>}
         {d.docs.length > 0 && <button className="btn btn-sm btn-sec" onClick={() => setPreviaOP(true)} title="Toda la documentación de la OP en un solo PDF, ordenada por ítem y área">PDF de la OP</button>}
       </div>
       {previaOP && <Suspense fallback={esperaPrevia}><VistaPrevia docIds={d.docs.map((x) => x.id)} onClose={() => setPreviaOP(false)} /></Suspense>}
       <Aviso>{error}</Aviso><Aviso tipo="ok">{ok}</Aviso>
-      {!items.length ? <div className="vacio">Esta OP aún no tiene ítems. Agrega los ítems y sus productos en «Ítems y pasos»: cada área con pasos tendrá su orden.</div> : (
+      {!items.length ? <div className="vacio">Esta OP aún no tiene ítems. Agrega los ítems y sus productos: cada área tendrá su orden.</div> : (
         <div className="tabla-cont"><table className="tabla tabla-click">
-          <thead><tr><th>Ítem</th><th>Área</th><th>Plantilla</th><th>Estado</th><th>Pendiente</th><th>Actualizado</th></tr></thead>
+          <thead><tr>{!soloItem && <th>Ítem</th>}<th>Área</th><th>Plantilla</th><th>Estado</th><th>Pendiente</th><th>Actualizado</th></tr></thead>
           <tbody>{items.map((it) => {
             const docs = d.docs.filter((x) => x.item_id === it.id).sort((a, b) => ordenArea(a.area) - ordenArea(b.area))
             if (!docs.length) return (
-              <tr key={it.id}><td><b>{it.numero}</b> · {it.descripcion}</td><td colSpan={5} className="tenue">Sin órdenes: el ítem aún no tiene productos con pasos.</td></tr>
+              <tr key={it.id}>{!soloItem && <td><b>{it.numero}</b> · {it.descripcion}</td>}<td colSpan={5} className="tenue">{soloItem ? 'Sin órdenes todavía: agrega los productos del ítem y se crea una orden por cada área.' : 'Sin órdenes: el ítem aún no tiene productos con pasos.'}</td></tr>
             )
             return docs.map((doc, i) => {
               const f = doc.estado === 'liberada' ? [] : faltan(doc)
               const pl = plantillaDe(doc)
               return (
                 <tr key={doc.id} onClick={() => { setError(''); setOk(''); setAbierto(doc.id) }}>
-                  {i === 0 && <td rowSpan={docs.length}><b>{it.numero}</b> · {it.descripcion} <span className="tenue">× {fmtNum(it.cantidad, 2)}</span></td>}
+                  {i === 0 && !soloItem && <td rowSpan={docs.length}><b>{it.numero}</b> · {it.descripcion} <span className="tenue">× {fmtNum(it.cantidad, 2)}</span></td>}
                   <td><b>{nombreArea(doc.area)}</b>{doc.familia && doc.familia !== doc.area && <div className="tenue pequeño">{doc.familias?.join(', ')}</div>}</td>
                   <td className="pequeño">{pl ? pl.nombre || `${pl.familia} × ${pl.area}` : <span className="tenue">Sin plantilla</span>}</td>
                   <td><EstadoDoc e={doc.estado} />{doc.estado === 'devuelta' && doc.observacion_revision && <div className="pequeño" style={{ color: 'var(--bad)' }}>{doc.observacion_revision}</div>}</td>
@@ -277,10 +277,10 @@ export function ModalDocumento({ docId, perfil, gestor, puedeOP, soloLectura, on
 
       {productos.length > 0 && (
         <div className="doc-bloque">
-          <h4>Productos y procesos de esta área</h4>
+          <h4>{gestor ? 'Productos y procesos de esta área' : 'Productos de esta área'}</h4>
           <ul className="doc-prods">{productos.map((p, i) => (
             <li key={i}><b>{p.nombre}</b>{p.medidas && <> · {p.medidas} cm</>}{p.detalle && <span className="tenue"> · {p.detalle}</span>}
-              {p.procesos.length > 0 && <span className="tenue pequeño"> ({p.procesos.join(', ')})</span>}</li>))}</ul>
+              {gestor && p.procesos.length > 0 && <span className="tenue pequeño"> ({p.procesos.join(', ')})</span>}</li>))}</ul>
         </div>
       )}
 
