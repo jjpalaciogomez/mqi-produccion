@@ -444,11 +444,13 @@ function ModalDetalle({ ot, d, hoy, gestor, setModal, ...ctx }) {
 
 // ---------- Crear la OP de Producción desde una OT (el diseñador digita el número: decisión 1) ----------
 const puedeCrearOP = (o, { gestor, rol, yo }) => gestor || (['disenador', 'planeador'].includes(rol) && esMia(o, yo))
-function ModalCrearOP({ ot, gestor, error, setError, setOk, recargar, onClose }) {
+function ModalCrearOP({ ot, rol, error, setError, setOk, recargar, onClose }) {
   const [enlazar, setEnlazar] = useState('')
   const [libres, setLibres] = useState([])
   const [enviando, setEnviando] = useState(false)
-  useEffect(() => { if (gestor) q(sb.from('ordenes').select('id, numero, proyecto, cliente, estado').is('diseno_ot', null).not('estado', 'in', '(anulada,entregada)').order('creado', { ascending: false })).then(setLibres).catch(() => {}) }, [gestor])
+  // Enlazar una OP ya existente: solo el Administrador (el diseñador siempre crea una OP nueva)
+  const admin = rol === 'admin'
+  useEffect(() => { if (admin) q(sb.from('ordenes').select('id, numero, proyecto, cliente, estado').is('diseno_ot', null).not('estado', 'in', '(anulada,entregada)').order('creado', { ascending: false })).then(setLibres).catch(() => {}) }, [admin])
   // El número de OP y la fecha de compromiso los asigna el Administrador al aprobar el trabajo del diseñador
   const crear = async (e) => {
     e.preventDefault(); setError(''); setOk('')
@@ -470,7 +472,7 @@ function ModalCrearOP({ ot, gestor, error, setError, setOk, recargar, onClose })
         <Aviso>{error}</Aviso>
         <div className="acciones"><button type="button" className="btn btn-sec" onClick={onClose}>Cancelar</button><button className="btn btn-ok" disabled={enviando}>{enviando ? 'Creando…' : 'Crear OP'}</button></div>
       </form>
-      {gestor && libres.length > 0 && <div style={{ marginTop: 16, borderTop: '1px solid var(--linea)', paddingTop: 12 }}>
+      {admin && libres.length > 0 && <div style={{ marginTop: 16, borderTop: '1px solid var(--linea)', paddingTop: 12 }}>
         <b className="pequeño">O enlazar una OP que ya existe</b>
         <div className="barra-horas"><select value={enlazar} onChange={(e) => setEnlazar(e.target.value)} style={{ flex: 1 }}><option value="">—</option>{libres.map((x) => <option key={x.id} value={x.id}>OP {x.numero} · {x.cliente} – {x.proyecto}</option>)}</select>
           <button type="button" className="btn btn-sec btn-sm" disabled={!enlazar} onClick={unir}>Enlazar</button></div>
