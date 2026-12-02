@@ -10,6 +10,8 @@ import { Aviso, Badge, Cargando, Modal, ESTADO_OP, fmtFecha, fmtNum } from '../.
 import { useOPExistente } from '../../numeroOP.js'
 // La mesa de trabajo (lienzo) se carga solo cuando se abre, para no hacer más pesada la app en las tablets
 const MesaTrabajo = lazy(() => import('./MesaTrabajo.jsx'))
+const VistaPrevia = lazy(() => import('./VistaPrevia.jsx'))
+const esperaPrevia = <div className="mesa-fondo"><div className="mesa-carga"><Cargando texto="Preparando la vista previa…" /></div></div>
 
 export const ESTADO_DOC = {
   borrador: 'Borrador', en_elaboracion: 'En elaboración', pendiente_revision: 'Pendiente de revisión',
@@ -29,7 +31,7 @@ export const nombreArea = (a) => (a === 'TERCEROS' ? 'Terceros (remisión)' : a 
   : a === 'INSTALACION' ? 'Instalación' : a ? a.charAt(0) + a.slice(1).toLowerCase() : '')
 const fechaHora = (iso) => (iso ? new Date(iso).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '')
 const numero = (v) => (v === '' || v === null || v === undefined ? null : Number(String(v).replace(',', '.')))
-const ordenArea = (a) => { const i = ORDEN_AREA.indexOf(a); return i < 0 ? 99 : i }
+export const ordenArea = (a) => { const i = ORDEN_AREA.indexOf(a); return i < 0 ? 99 : i }
 const EstadoDoc = ({ e }) => <Badge tone={TONO_DOC[e] || 'muted'}>{ESTADO_DOC[e] || e}</Badge>
 
 // Campos y checklist que aplican: la plantilla vigente o, si ya se liberó, la copia guardada al liberar
@@ -62,6 +64,7 @@ export function DocumentosOP({ orden, items, perfil, gestor, puedeOP }) {
   const [error, setError] = useState('')
   const [ok, setOk] = useState('')
   const [abierto, setAbierto] = useState(null)
+  const [previaOP, setPreviaOP] = useState(false)
   const cargar = useCallback(async () => {
     try {
       const docs = await q(sb.from('op_documentos').select('*').eq('orden_id', orden.id))
@@ -110,7 +113,9 @@ export function DocumentosOP({ orden, items, perfil, gestor, puedeOP }) {
         {(puedeOP || gestor) && <button className="btn btn-sm btn-sec empuja" onClick={() => { setError(''); setOk(''); proponer(true) }}
           title="Crea las órdenes que falten según las áreas que tienen pasos en cada ítem">{d.docs.length ? 'Actualizar órdenes por área' : 'Crear órdenes por área'}</button>}
         {admin && aprobadas.length > 0 && <button className="btn btn-sm btn-ok" onClick={liberarAprobadas}>Liberar aprobadas ({aprobadas.length})</button>}
+        {d.docs.length > 0 && <button className="btn btn-sm btn-sec" onClick={() => setPreviaOP(true)} title="Toda la documentación de la OP en un solo PDF, ordenada por ítem y área">PDF de la OP</button>}
       </div>
+      {previaOP && <Suspense fallback={esperaPrevia}><VistaPrevia docIds={d.docs.map((x) => x.id)} onClose={() => setPreviaOP(false)} /></Suspense>}
       <Aviso>{error}</Aviso><Aviso tipo="ok">{ok}</Aviso>
       {!items.length ? <div className="vacio">Esta OP aún no tiene ítems. Agrega los ítems y sus productos en «Ítems y pasos»: cada área con pasos tendrá su orden.</div> : (
         <div className="tabla-cont"><table className="tabla tabla-click">
@@ -155,6 +160,7 @@ export function ModalDocumento({ docId, perfil, gestor, puedeOP, soloLectura, on
   const [obs, setObs] = useState('')
   const [ocupado, setOcupado] = useState(false)
   const [mesa, setMesa] = useState(false)
+  const [previa, setPrevia] = useState(false)
   const [asig, setAsig] = useState({ numero: '', fecha: '' }) // número de OP y fecha de compromiso que pone el Administrador al aprobar
   const repetida = useOPExistente(asig.numero, d?.orden?.id)
 
@@ -283,7 +289,8 @@ export function ModalDocumento({ docId, perfil, gestor, puedeOP, soloLectura, on
           {(d.paginas.length > 0 || editable) && <button className="btn btn-sm" onClick={async () => {
             if (sucio && editable) { try { await guardar(); setSucio(false) } catch (e) { setError(e.message); return } }
             setMesa(true)
-          }}>{editable ? '✎ Abrir mesa de trabajo' : 'Ver páginas'}</button>}</h4>
+          }}>{editable ? '✎ Abrir mesa de trabajo' : 'Ver páginas'}</button>}
+          {d.paginas.length > 0 && <button className="btn btn-sm btn-sec" onClick={() => setPrevia(true)}>Vista previa / PDF</button>}</h4>
         {!d.paginas.length ? <p className="tenue pequeño">{editable ? 'Aún no tiene páginas: en la mesa de trabajo se crean las que propone la plantilla (render, planos, materiales…).' : 'Sin páginas.'}</p> : (
           <div className="doc-miniaturas">{d.paginas.map((p, i) => (
             <button key={p.id} className="doc-mini" onClick={() => setMesa(true)} title="Abrir">
@@ -389,6 +396,7 @@ export function ModalDocumento({ docId, perfil, gestor, puedeOP, soloLectura, on
       {mesa && <Suspense fallback={<div className="mesa-fondo"><div className="mesa-carga"><Cargando texto="Abriendo la mesa de trabajo…" /></div></div>}>
         <MesaTrabajo docId={doc.id} perfil={perfil} gestor={gestor} puedeOP={puedeOP} soloLectura={soloLectura || !editable} onClose={() => { setMesa(false); cargar(); onCambio?.() }} />
       </Suspense>}
+      {previa && <Suspense fallback={esperaPrevia}><VistaPrevia docIds={[doc.id]} onClose={() => setPrevia(false)} /></Suspense>}
     </Modal>
   )
 }

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { sb, q } from '../../supabase.js'
 import { useEnVivo } from '../../vivo.js'
 import { Aviso, Cargando, Modal } from '../../ui.jsx'
+import { AJUSTES_OP_BASE, NOMBRE_FORMATO } from '../diseno/formatosOP.js'
 
 export const TIPOS_CATALOGO = [
   ['material', 'Materiales'], ['referencia', 'Referencias'], ['color', 'Colores'], ['espesor', 'Espesores'],
@@ -22,19 +23,20 @@ export default function OrdenesTecnicas() {
   const [ok, setOk] = useState('')
   const cargar = useCallback(async () => {
     try {
-      const [cat, plantillas, areas, productos, uso] = await Promise.all([
+      const [cat, plantillas, areas, productos, uso, ajuste] = await Promise.all([
         q(sb.from('catalogo_tecnico').select('*').order('tipo').order('orden').order('nombre')),
         q(sb.from('plantillas_op').select('*').order('familia').order('area')),
         q(sb.from('areas').select('codigo, nombre').order('codigo')),
         q(sb.from('productos').select('familia').eq('activo', true)),
         q(sb.rpc('uso_almacenamiento')),
+        q(sb.from('ajustes').select('valor').eq('clave', 'ordenes_op').maybeSingle()),
       ])
-      setD({ cat, plantillas, areas, familias: [...new Set(productos.map((p) => p.familia).filter(Boolean))].sort(), uso })
+      setD({ cat, plantillas, areas, familias: [...new Set(productos.map((p) => p.familia).filter(Boolean))].sort(), uso, ajustes: { ...AJUSTES_OP_BASE, ...(ajuste?.valor || {}) } })
       setError('')
     } catch (e) { setError(e.message) }
   }, [])
   useEffect(() => { cargar() }, [cargar])
-  useEnVivo(cargar, ['catalogo_tecnico', 'plantillas_op'])
+  useEnVivo(cargar, ['catalogo_tecnico', 'plantillas_op', 'ajustes'])
 
   if (!d) return <><Aviso>{error}</Aviso>{!error && <Cargando />}</>
   const ctx = { d, setError, setOk, recargar: cargar }
@@ -43,13 +45,14 @@ export default function OrdenesTecnicas() {
       <div className="titulo-pagina"><h1>Órdenes técnicas</h1></div>
       <p className="tenue" style={{ marginTop: -4 }}>Parámetros que usan los diseñadores para elaborar las órdenes de producción por área. Las familias salen de Productos y rutas; las áreas, del catálogo de áreas.</p>
       <div className="segmentado pestañas" style={{ marginBottom: 10 }}>
-        {[['catalogo', 'Catálogo técnico'], ['plantillas', 'Plantillas por familia y área'], ['espacio', 'Almacenamiento']].map(([k, t]) => (
+        {[['catalogo', 'Catálogo técnico'], ['plantillas', 'Plantillas por familia y área'], ['formatos', 'Formatos y encabezado'], ['espacio', 'Almacenamiento']].map(([k, t]) => (
           <button key={k} className={tab === k ? 'sel' : ''} onClick={() => { setTab(k); setError(''); setOk('') }}>{t}</button>
         ))}
       </div>
       <Aviso>{error}</Aviso><Aviso tipo="ok">{ok}</Aviso>
       {tab === 'catalogo' && <Catalogo {...ctx} />}
       {tab === 'plantillas' && <Plantillas {...ctx} />}
+      {tab === 'formatos' && <Formatos {...ctx} />}
       {tab === 'espacio' && <Espacio uso={d.uso} />}
     </div>
   )
@@ -189,7 +192,7 @@ function EditorPlantilla({ p: inicial, d, nombreArea, setError, setOk, recargar,
       if (campos.some((c) => c.tipo === 'catalogo' && !c.catalogo)) throw new Error('Elige de qué lista del catálogo sale cada campo de tipo «Lista del catálogo».')
       const fila = { familia: p.familia, area: p.area, nombre: p.nombre?.trim() || null, campos,
         checklist: p.checklist.filter((c) => (c.texto || '').trim()).map((c) => ({ ...c, texto: c.texto.trim() })),
-        paginas: p.paginas.filter((c) => (c.nombre || '').trim()).map((c) => ({ nombre: c.nombre.trim() })), activo: p.activo !== false, actualizado: new Date().toISOString() }
+        paginas: p.paginas.filter((c) => (c.nombre || '').trim()).map((c) => ({ nombre: c.nombre.trim(), ...(c.formato ? { formato: c.formato } : {}) })), activo: p.activo !== false, actualizado: new Date().toISOString() }
       if (p.id) await q(sb.from('plantillas_op').update(fila).eq('id', p.id)); else await q(sb.from('plantillas_op').insert(fila))
       setError(''); setOk(`Plantilla ${p.familia} · ${nombreArea(p.area)} guardada.`); onClose(); recargar()
     } catch (x) { setErr(x.message) }
@@ -223,9 +226,12 @@ function EditorPlantilla({ p: inicial, d, nombreArea, setError, setOk, recargar,
             <td><input value={c.texto || ''} placeholder="Ej. Plano con medidas" onChange={(e) => set('texto', e.target.value)} style={{ width: '100%', minWidth: 260 }} /></td>
             <td><select value={c.regla} onChange={(e) => set('regla', e.target.value)}>{REGLAS.filter(([k]) => k !== 'no_aplica').map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></td>
           </>} />
-        <Filas titulo="Páginas predeterminadas" ayuda="Las páginas que el sistema crea al abrir una orden de esta familia y área."
+        <Filas titulo="Páginas predeterminadas" ayuda="Las páginas que el sistema crea al abrir una orden de esta familia y área, cada una con su formato (p. ej. los planos en A3 horizontal)."
           filas={p.paginas} setFilas={(paginas) => setP({ ...p, paginas })} nueva={() => ({ nombre: '' })}
-          columnas={(c, set) => <td><input value={c.nombre || ''} placeholder="Ej. Planos y despiece" onChange={(e) => set('nombre', e.target.value)} style={{ width: '100%', minWidth: 260 }} /></td>} />
+          columnas={(c, set) => <>
+            <td><input value={c.nombre || ''} placeholder="Ej. Planos y despiece" onChange={(e) => set('nombre', e.target.value)} style={{ width: '100%', minWidth: 260 }} /></td>
+            <td><select value={c.formato || ''} onChange={(e) => set('formato', e.target.value)}><option value="">Formato de la orden</option>{Object.entries(NOMBRE_FORMATO).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></td>
+          </>} />
         <Aviso>{err}</Aviso>
         <div className="acciones">
           {p.id && <button type="button" className="btn-link peligro" style={{ marginRight: 'auto' }} onClick={eliminar}>Eliminar plantilla</button>}
@@ -233,6 +239,37 @@ function EditorPlantilla({ p: inicial, d, nombreArea, setError, setOk, recargar,
         </div>
       </form>
     </Modal>
+  )
+}
+
+// ---------- Formatos de página y encabezado ----------
+function Formatos({ d, setError, setOk, recargar }) {
+  const [f, setF] = useState(d.ajustes)
+  const [guardando, setGuardando] = useState(false)
+  const alternar = (k) => setF((x) => ({ ...x, formatos: x.formatos.includes(k) ? x.formatos.filter((y) => y !== k) : [...x.formatos, k] }))
+  const guardar = async (e) => {
+    e.preventDefault(); setError(''); setOk('')
+    if (!f.formatos.length) { setError('Deja al menos un formato habilitado.'); return }
+    if (!f.formatos.includes(f.formato_defecto)) { setError('El formato por defecto debe estar habilitado.'); return }
+    setGuardando(true)
+    try {
+      await q(sb.from('ajustes').upsert({ clave: 'ordenes_op', valor: { formatos: Object.keys(NOMBRE_FORMATO).filter((k) => f.formatos.includes(k)), formato_defecto: f.formato_defecto, pie: (f.pie || '').trim() } }, { onConflict: 'clave' }))
+      setOk('Formatos y encabezado guardados.'); recargar()
+    } catch (x) { setError(x.message) } finally { setGuardando(false) }
+  }
+  return (
+    <form onSubmit={guardar} className="tarjeta" style={{ padding: 16, maxWidth: 720 }}>
+      <h3 style={{ marginTop: 0 }}>Formatos de página</h3>
+      <p className="tenue pequeño">Los que el diseñador puede elegir para cada página. El formato por defecto se usa en las órdenes nuevas; cada página de una plantilla puede tener el suyo (p. ej. los planos en A3 horizontal).</p>
+      <div className="chips">{Object.entries(NOMBRE_FORMATO).map(([k, t]) => (
+        <label key={k} className="check" style={{ marginRight: 16 }}><input type="checkbox" checked={f.formatos.includes(k)} onChange={() => alternar(k)} /> {t}</label>
+      ))}</div>
+      <label style={{ display: 'block', marginTop: 12 }}>Formato por defecto <select value={f.formato_defecto} onChange={(e) => setF({ ...f, formato_defecto: e.target.value })}>{Object.entries(NOMBRE_FORMATO).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
+      <h3>Encabezado y pie</h3>
+      <p className="tenue pequeño">El encabezado lo arma el sistema en cada página: logo de MQI, OP, proyecto, ítem, cantidad, área, familia, versión y estado, y la numeración «Página X de Y» por ítem y área y la de toda la OP. El diseñador no lo puede mover ni editar.</p>
+      <label style={{ display: 'block' }}>Texto del pie de página<input value={f.pie || ''} onChange={(e) => setF({ ...f, pie: e.target.value })} style={{ width: '100%' }} placeholder="Ej. Más Que Impresos S.A.S. · Documento controlado" /></label>
+      <div className="acciones"><button className="btn btn-ok" disabled={guardando}>{guardando ? 'Guardando…' : 'Guardar'}</button></div>
+    </form>
   )
 }
 

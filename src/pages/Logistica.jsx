@@ -135,6 +135,49 @@ function EstadoVuelta({ v }) {
 const VACIA = { tipo: 'entrega', lugar_id: '', destino: '', direccion: '', municipio: 'Medellín', contacto: '', telefono: '', horario: '', ubic: '',
   franja: 'todo', hora: '', hora_hasta: '', cuando: 'todo', recepcion: [], min_parada: '', volver_planta: false, volver_antes: '', recoger_planta: false, lista_desde: '', descripcion: '', op: '', necesita_camion: false, prioridad: 2, guardarLugar: false, tipoLugar: 'cliente' }
 
+// Cliente o proveedor guardado: se escribe para buscar (sin importar tildes ni mayúsculas) y se elige de la lista
+const sinTildes = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+export function BuscarLugar({ lugares, valor, onElegir }) {
+  const elegido = lugares.find((l) => l.id === valor)
+  const [texto, setTexto] = useState('')
+  const [abierto, setAbierto] = useState(false)
+  const [activo, setActivo] = useState(0)
+  const palabras = sinTildes(texto).split(/\s+/).filter(Boolean)
+  const lista = lugares
+    .filter((l) => palabras.every((p) => sinTildes(`${l.nombre} ${l.municipio || ''} ${l.direccion || ''} ${TIPOS_LUGAR[l.tipo] || ''}`).includes(p)))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
+    .slice(0, 60)
+  const elegir = (l) => { onElegir(l ? l.id : ''); setTexto(''); setAbierto(false) }
+  const tecla = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); setAbierto(true); setActivo((i) => Math.min(i + 1, lista.length - 1)) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); setActivo((i) => Math.max(i - 1, 0)) }
+    else if (e.key === 'Enter') { e.preventDefault(); if (abierto && lista[activo]) elegir(lista[activo]) } // Enter nunca envía el formulario de la vuelta
+    else if (e.key === 'Escape') { setAbierto(false); setTexto('') }
+  }
+  return (
+    <div className="buscar-lugar">
+      <input value={abierto ? texto : elegido ? `${elegido.nombre} (${TIPOS_LUGAR[elegido.tipo] || ''})` : texto}
+        placeholder={elegido ? '' : 'Escribe para buscar… (o deja vacío para otro sitio)'}
+        onFocus={(e) => { setAbierto(true); setActivo(0); setTexto(''); e.target.select() }}
+        onClick={() => { if (!abierto) { setAbierto(true); setActivo(0); setTexto('') } }}
+        onBlur={() => setTimeout(() => setAbierto(false), 150)}
+        onChange={(e) => { setTexto(e.target.value); setAbierto(true); setActivo(0) }} onKeyDown={tecla} />
+      {elegido && !abierto && <button type="button" className="btn-link buscar-lugar-quitar" onClick={() => elegir(null)} title="Otro sitio (escribir abajo)">×</button>}
+      {abierto && (
+        <ul className="buscar-lugar-lista">
+          <li className={activo === -1 ? 'activo' : ''} onMouseDown={(e) => { e.preventDefault(); elegir(null) }}><i>— Otro sitio (escribir abajo) —</i></li>
+          {lista.map((l, i) => (
+            <li key={l.id} className={i === activo ? 'activo' : ''} onMouseEnter={() => setActivo(i)} onMouseDown={(e) => { e.preventDefault(); elegir(l) }}>
+              <b>{l.nombre}</b> <span className="tenue pequeño">{TIPOS_LUGAR[l.tipo]}{l.municipio ? ` · ${l.municipio}` : ''}</span>
+            </li>
+          ))}
+          {!lista.length && <li className="tenue">Sin coincidencias: escríbelo abajo como otro sitio.</li>}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 function FormVuelta({ inicial, lugares, perfil, soloLectura, gestor, onClose, onGuardado }) {
   const hoy = hoyCO()
   const [f, setF] = useState(() => ({ ...VACIA, fecha: hoy, semana: !!inicial.hasta, ...Object.fromEntries(Object.entries(inicial).filter(([, v]) => v !== null)),
@@ -199,13 +242,7 @@ function FormVuelta({ inicial, lugares, perfil, soloLectura, gestor, onClose, on
           <div className="fila-form">
             <label>Tipo<select value={f.tipo} onChange={(e) => setF({ ...f, tipo: e.target.value, ...(e.target.value === 'regreso' ? { destino: 'Planta MQI', necesita_camion: true, lugar_id: '' } : {}) })}>{Object.entries(TIPOS_VUELTA).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></label>
             {!regreso && <label className="crece">Cliente o proveedor guardado
-              <select value={f.lugar_id} onChange={(e) => elegirLugar(e.target.value)}>
-                <option value="">— Otro sitio (escribir abajo) —</option>
-                {['cliente', 'proveedor', 'otro'].map((t) => {
-                  const ls = clientes.filter((l) => l.tipo === t)
-                  return ls.length ? <optgroup key={t} label={`${TIPOS_LUGAR[t]}es`.replace('Otroes', 'Otros')}>{ls.map((l) => <option key={l.id} value={l.id}>{l.nombre}</option>)}</optgroup> : null
-                })}
-              </select></label>}
+              <BuscarLugar lugares={clientes} valor={f.lugar_id} onElegir={elegirLugar} /></label>}
           </div>
           {regreso && <p className="tenue">El camión vuelve a la planta (p. ej. a dejar algo que se necesita en producción). Indica la hora y qué trae.</p>}
           {!regreso && <>

@@ -2,18 +2,15 @@
 // Páginas con imágenes, textos, líneas, flechas, formas, cotas y tablas vinculadas a los datos técnicos.
 // Cada elemento se guarda como dato editable (JSON en op_paginas), nunca como imagen plana.
 // Un editor a la vez (tomar_edicion), guardado automático y copia local por si se cae la conexión.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Stage, Layer, Rect, Text, Line, Arrow, Ellipse, Image as KImage, Group, Transformer, Circle } from 'react-konva'
 import { sb, q } from '../../supabase.js'
 import { useEnVivo } from '../../vivo.js'
 import { Aviso, Cargando } from '../../ui.jsx'
 import { reglasDoc, textoDato, nombreArea, TIPOS_MAT, etiquetaOP } from './OrdenesOP.jsx'
+import { FORMATO_PX, NOMBRE_FORMATO, MARGEN, ENCABEZADO, useImagen, Encabezado, Pie, cargarAjustesOP, numeracionOP } from './paginaOP.jsx'
+const VistaPrevia = lazy(() => import('./VistaPrevia.jsx'))
 
-// Tamaño de página en puntos de pantalla (96 ppp): A4 = 297 × 210 mm
-export const FORMATO_PX = { A4H: [1123, 794], A4V: [794, 1123], A3H: [1587, 1123], A3V: [1123, 1587] }
-const NOMBRE_FORMATO = { A4H: 'A4 horizontal', A4V: 'A4 vertical', A3H: 'A3 horizontal', A3V: 'A3 vertical' }
-const MARGEN = 28
-const ENCABEZADO = 64 // franja reservada para el encabezado automático (etapa 4)
 const COLORES = ['#111827', '#dc2626', '#2563eb', '#16a34a', '#ea580c', '#7c3aed', '#6b7280', '#ffffff']
 const LINEALES = ['linea', 'flecha', 'cota']
 const EDITABLE = ['borrador', 'en_elaboracion', 'devuelta']
@@ -42,18 +39,8 @@ async function comprimir(file) {
   return { blob, w, h, tipo: blob.type }
 }
 
-function useImagen(url) {
-  const [img, setImg] = useState(null)
-  useEffect(() => {
-    if (!url) { setImg(null); return }
-    const i = new window.Image(); i.crossOrigin = 'anonymous'
-    i.onload = () => setImg(i); i.onerror = () => setImg(null); i.src = url
-  }, [url])
-  return img
-}
-
 // ---------- Tablas vinculadas a los datos de la orden ----------
-function contenidoTabla(el, ctx) {
+export function contenidoTabla(el, ctx) {
   const cat = (id) => ctx.cat.find((c) => c.id === id)?.nombre || ''
   if (el.fuente === 'datos') {
     const filas = ctx.reglas.campos.map((c) => [c.etiqueta, textoDato(c, ctx.datos[c.clave]) || '—'])
@@ -64,7 +51,7 @@ function contenidoTabla(el, ctx) {
     m.cantidad !== null && m.cantidad !== undefined ? String(m.cantidad).replace('.', ',') : '', m.unidad || '', m.medidas || ''])
   return { titulo: 'Materiales, herrajes y acabados', cab: ['Tipo', 'Material / herraje', 'Referencia', 'Color', 'Espesor', 'Cant.', 'Und', 'Medidas'], pesos: [0.8, 1.6, 1.2, 0.9, 0.8, 0.5, 0.5, 0.9], filas }
 }
-function Tabla({ el, ctx }) {
+export function Tabla({ el, ctx }) {
   const t = contenidoTabla(el, ctx)
   const tam = el.tam || 11, alto = Math.round(tam * 2), w = el.ancho
   const total = t.pesos.reduce((a, b) => a + b, 0)
@@ -82,7 +69,7 @@ function Tabla({ el, ctx }) {
 }
 
 // ---------- Un elemento del lienzo ----------
-function Elemento({ el, ctx, editable, herramienta, seleccionado, onSel, onCambio }) {
+export function Elemento({ el, ctx, editable, herramienta, seleccionado, onSel, onCambio }) {
   const img = useImagen(el.tipo === 'imagen' ? ctx.urls[el.ruta] : null)
   const arrastrable = editable && herramienta === 'sel' && !el.bloqueado
   const comun = {
@@ -149,6 +136,7 @@ export default function MesaTrabajo({ docId, perfil, gestor, puedeOP, soloLectur
   const [panel, setPanel] = useState('props')
   const [subiendo, setSubiendo] = useState(0)
   const [dibujo, setDibujo] = useState(null)
+  const [previa, setPrevia] = useState(false)
   const stageRef = useRef(null), trRef = useRef(null), zonaRef = useRef(null), archivoRef = useRef(null)
   const pasado = useRef([]), futuro = useRef([]), sucias = useRef(new Set()), copia = useRef(null), timer = useRef(null)
   const pagRef = useRef(paginas); pagRef.current = paginas
@@ -167,14 +155,21 @@ export default function MesaTrabajo({ docId, perfil, gestor, puedeOP, soloLectur
     ;(async () => {
       try {
         const doc = await q(sb.from('op_documentos').select('*').eq('id', docId).single())
-        const [orden, item, plantilla, cat, pags, archivos] = await Promise.all([
+        const [orden, item, plantilla, cat, pags, archivos, ajustes, docsOP, itemsOP] = await Promise.all([
           q(sb.from('ordenes').select('id, numero, numero_provisional, diseno_ot, cliente, proyecto').eq('id', doc.orden_id).single()),
           q(sb.from('items').select('id, numero, descripcion, cantidad').eq('id', doc.item_id).single()),
           doc.plantilla_id ? q(sb.from('plantillas_op').select('*').eq('id', doc.plantilla_id).maybeSingle()) : null,
           q(sb.from('catalogo_tecnico').select('id, tipo, nombre, codigo')),
           q(sb.from('op_paginas').select('*').eq('documento_id', docId).order('orden')),
           q(sb.from('op_archivos').select('ruta').eq('documento_id', docId)),
+          cargarAjustesOP(),
+          q(sb.from('op_documentos').select('id, item_id, area').eq('orden_id', doc.orden_id)),
+          q(sb.from('items').select('id, numero').eq('orden_id', doc.orden_id)),
         ])
+        // Numeración de la OP: páginas de las demás órdenes (ítem × área) de la misma OP
+        const pagsOP = docsOP.length ? await q(sb.from('op_paginas').select('documento_id').in('documento_id', docsOP.map((x) => x.id))) : []
+        const porDoc = {}; pagsOP.forEach((p) => { porDoc[p.documento_id] = (porDoc[p.documento_id] || 0) + 1 })
+        const numOP = numeracionOP(docsOP, itemsOP, porDoc)
         await cargarVivo()
         const editable = !soloLectura && ((gestor && doc.estado !== 'liberada') || (EDITABLE.includes(doc.estado) && puedeOP))
         let m = 'lectura'
@@ -184,8 +179,10 @@ export default function MesaTrabajo({ docId, perfil, gestor, puedeOP, soloLectur
         }
         let lista = pags
         if (!lista.length && m === 'edicion') {
-          const nombres = (plantilla?.paginas || []).map((p) => p.nombre).filter(Boolean)
-          lista = await q(sb.from('op_paginas').insert((nombres.length ? nombres : ['Página 1']).map((n, i) => ({ documento_id: docId, orden: i + 1, nombre: n, elementos: [] }))).select())
+          // Páginas que propone la plantilla, cada una con su formato (p. ej. planos en A3 horizontal)
+          const propuestas = (plantilla?.paginas || []).filter((p) => (p.nombre || '').trim())
+          lista = await q(sb.from('op_paginas').insert((propuestas.length ? propuestas : [{ nombre: 'Página 1' }]).map((p, i) => ({ documento_id: docId, orden: i + 1, nombre: p.nombre.trim(),
+            formato: p.formato && ajustes.formatos.includes(p.formato) ? p.formato : null, elementos: [] }))).select())
           lista.sort((a, b) => a.orden - b.orden)
         }
         // Copia local de cambios que no alcanzaron a guardarse
@@ -205,7 +202,7 @@ export default function MesaTrabajo({ docId, perfil, gestor, puedeOP, soloLectur
           if (!cancel) setUrls(Object.fromEntries((data || []).filter((x) => x.signedUrl).map((x) => [x.path, x.signedUrl])))
         }
         if (cancel) return
-        setD({ doc, orden, item, plantilla, cat, editable })
+        setD({ doc, orden, item, plantilla, cat, editable, ajustes, numOP, propiasGuardadas: porDoc[docId] || 0 })
         setPaginas(lista); setModo(m)
         if (sucias.current.size) setEstadoG('pendiente')
       } catch (e) { if (!cancel) setError(e.message) }
@@ -354,7 +351,7 @@ export default function MesaTrabajo({ docId, perfil, gestor, puedeOP, soloLectur
     if (!edicion) return
     const enCampo = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '')
     const tecla = (e) => {
-      if (enCampo(e)) return
+      if (enCampo(e) || previa) return
       const ctrl = e.ctrlKey || e.metaKey, k = e.key.toLowerCase()
       if (ctrl && k === 'z' && !e.shiftKey) { e.preventDefault(); deshacer() }
       else if (ctrl && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); rehacer() }
@@ -370,7 +367,7 @@ export default function MesaTrabajo({ docId, perfil, gestor, puedeOP, soloLectur
       } else if (!ctrl && ATAJO_HERR[k]) setHerr(ATAJO_HERR[k])
     }
     const pegar = (e) => {
-      if (enCampo(e)) return
+      if (enCampo(e) || previa) return
       const files = [...(e.clipboardData?.files || [])]
       if (files.length) { e.preventDefault(); subirImagenes(files); return }
       if (copia.current?.length) {
@@ -495,7 +492,8 @@ export default function MesaTrabajo({ docId, perfil, gestor, puedeOP, soloLectur
             <button className="btn-mini" onClick={ajustarAncho} title="Ajustar al ancho">↔</button>
             <button className="btn-mini" onClick={ajustarPagina} title="Ver la página completa">⤢</button>
           </div>
-          {edicion && <select value={fmt} onChange={(e) => cambiarFormato(e.target.value)} title="Formato de esta página">{Object.entries(NOMBRE_FORMATO).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>}
+          {edicion && <select value={fmt} onChange={(e) => cambiarFormato(e.target.value)} title="Formato de esta página">{Object.entries(NOMBRE_FORMATO).filter(([k]) => k === fmt || d.ajustes.formatos.includes(k)).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>}
+          <button className="btn btn-sm btn-sec" onClick={async () => { if (edicion) await guardar(); setPrevia(true) }} title="Ver todas las páginas como quedan impresas, descargar el PDF o imprimir">Vista previa / PDF</button>
           <span className={`mesa-estado ${edicion ? estadoG : ''}`}>{!edicion ? (ocupadaPor ? `Solo lectura: la está editando ${ocupadaPor}` : 'Solo lectura') : subiendo ? `Subiendo ${subiendo} imagen(es)…` : { guardado: '✓ Guardado', pendiente: 'Cambios sin guardar…', guardando: 'Guardando…', error: '⚠ Sin guardar' }[estadoG]}</span>
           <button className="btn btn-sm" onClick={cerrar}>Cerrar</button>
         </div>
@@ -520,9 +518,9 @@ export default function MesaTrabajo({ docId, perfil, gestor, puedeOP, soloLectur
               style={{ cursor: edicion && herr !== 'sel' ? 'crosshair' : 'default' }}>
               <Layer>
                 <Rect name="fondo" width={W} height={H} fill="#ffffff" />
-                <Rect name="fondo" x={MARGEN} y={MARGEN} width={W - 2 * MARGEN} height={ENCABEZADO - 8} fill="#f8fafc" stroke="#cbd5e1" dash={[6, 5]} strokeWidth={1} listening={false} />
-                <Text x={MARGEN} y={MARGEN + ENCABEZADO / 2 - 12} width={W - 2 * MARGEN} align="center" fill="#94a3b8" fontSize={13} listening={false}
-                  text={`Encabezado automático: OP ${etiquetaOP(d.orden)} · Ítem ${d.item.numero} · ${nombreArea(d.doc.area)} · página ${actual + 1} de ${paginas.length}`} />
+                <Encabezado W={W} info={{ orden: d.orden, item: d.item, doc: d.doc, pagina: actual + 1, paginas: paginas.length,
+                  opPagina: (d.numOP.desde[docId] ?? 0) + actual + 1, opPaginas: d.numOP.total - d.propiasGuardadas + paginas.length }} />
+                <Pie W={W} H={H} info={{ doc: d.doc }} pie={d.ajustes.pie} />
                 {edicion && <Rect x={MARGEN} y={MARGEN} width={W - 2 * MARGEN} height={H - 2 * MARGEN} stroke="#e2e8f0" dash={[4, 6]} strokeWidth={1} listening={false} />}
                 {pag.elementos.map((el) => (
                   <Elemento key={el.id} el={el} ctx={ctx} editable={edicion} herramienta={herr} seleccionado={sel.includes(el.id)}
@@ -557,7 +555,7 @@ export default function MesaTrabajo({ docId, perfil, gestor, puedeOP, soloLectur
                 <p>Imágenes: botón 🖼, arrastrar a la página o <b>Ctrl+V</b> desde Illustrator, SketchUp o una captura. Se comprimen al subir.</p>
                 <p>Líneas, flechas y cotas: elige la herramienta y arrastra sobre la página.</p>
                 <p className="tenue pequeño">Atajos: Ctrl+Z / Ctrl+Y deshacer y rehacer · Supr borrar · Ctrl+D duplicar · Ctrl+C / Ctrl+V copiar y pegar · flechas mover (Mayús ×10) · Ctrl + rueda zoom · V T R E L A C herramientas.</p>
-                <p className="tenue pequeño">La franja punteada de arriba queda para el encabezado automático (etapa 4).</p>
+                <p className="tenue pequeño">Arriba va el encabezado automático (OP, ítem, área y página): lo pone el sistema, no se mueve ni se edita.</p>
               </div>
             ) : <Propiedades una={una} seleccion={seleccion} cambiarSel={cambiarSel} cambiarEl={cambiarEl} ordenar={ordenar} alinear={alinear} duplicar={duplicarSel} borrar={borrarSel} />}
           </div>
@@ -583,6 +581,9 @@ export default function MesaTrabajo({ docId, perfil, gestor, puedeOP, soloLectur
           )}
         </div>
       </div>
+      {previa && <Suspense fallback={<div className="mesa-fondo"><div className="mesa-carga"><Cargando texto="Preparando la vista previa…" /></div></div>}>
+        <VistaPrevia docIds={[docId]} onClose={() => setPrevia(false)} />
+      </Suspense>}
     </div>
   )
 }
