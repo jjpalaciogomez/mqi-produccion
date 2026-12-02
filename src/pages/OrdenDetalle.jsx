@@ -629,7 +629,12 @@ function FormComponente({ item, productos, rutas, difs, inicial, onClose, accion
           <label>{prod.medida === 'CM3' ? 'Alto (cm)' : 'Alto o largo (cm)'}<input value={f.alto} onChange={set('alto')} inputMode="decimal" required /></label>
         </div>
       )}
-      {prod && (
+      {prod && sinTiempos && (
+        <div className="fila3">
+          <label>Unidades por ítem<input value={f.cantidad} onChange={set('cantidad')} inputMode="decimal" required /></label>
+        </div>
+      )}
+      {prod && !sinTiempos && (
         <div className="fila3">
           <label>Dificultad
             <select value={f.dificultad} onChange={set('dificultad')}>
@@ -640,7 +645,7 @@ function FormComponente({ item, productos, rutas, difs, inicial, onClose, accion
           <label>Detalle (opcional)<input value={f.descripcion} onChange={set('descripcion')} placeholder="Ej. base de mesa, tubo 1½" /></label>
         </div>
       )}
-      {prod && difs.find((d) => d.nivel === f.dificultad)?.descripcion && (
+      {!sinTiempos && prod && difs.find((d) => d.nivel === f.dificultad)?.descripcion && (
         <p className="nota">Dificultad {difs.find((d) => d.nivel === f.dificultad).nombre.toLowerCase()}: {difs.find((d) => d.nivel === f.dificultad).descripcion}</p>
       )}
 
