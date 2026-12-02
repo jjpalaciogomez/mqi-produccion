@@ -17,8 +17,8 @@ export const VISTAS_DISENO = {
 export function menuDiseno(rol) {
   if (rol === 'admin') return ['tablero', 'proyectos', 'ordenes', 'revision', 'horas']
   if (rol === 'direccion') return ['tablero', 'proyectos', 'ordenes', 'horas']
-  if (rol === 'disenador') return ['mis', 'proyectos', 'ordenes', 'horas']
-  if (rol === 'planeador') return ['mis', 'proyectos', 'ordenes', 'horas']
+  if (rol === 'disenador') return ['mis', 'proyectos', 'ordenes']
+  if (rol === 'planeador') return ['mis', 'proyectos', 'ordenes']
   if (rol === 'comercial') return ['mis']
   return []
 }
