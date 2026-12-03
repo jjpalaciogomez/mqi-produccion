@@ -10,7 +10,8 @@ import {
 } from '../logistica.js'
 
 const sumarDias = (f, n) => { const d = new Date(f + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toLocaleDateString('en-CA') }
-const diaTxt = (f) => new Date(f + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long' })
+// El año solo aparece si no es el actual (vueltas anteriores en la búsqueda)
+const diaTxt = (f) => new Date(f + 'T12:00:00').toLocaleDateString('es-CO', { weekday: 'long', day: 'numeric', month: 'long', ...(f.slice(0, 4) !== hoyCO().slice(0, 4) ? { year: 'numeric' } : {}) })
 // Sábado de la semana de una fecha (fecha límite por defecto de una vuelta "para esta semana")
 const finSemana = (f) => { const d = new Date(f + 'T12:00:00'); const dia = d.getDay(); return sumarDias(f, dia === 0 ? 6 : 6 - dia || 7) }
 const AJ_DEF = { lat: null, lng: null }
@@ -70,16 +71,38 @@ function Vueltas({ perfil, gestor, lugares, onLugares }) {
   const [filtro, setFiltro] = useState('pendientes')
   const [form, setForm] = useState(null)
   const [error, setError] = useState('')
+  // Buscar vueltas anteriores: texto (sin importar tildes) y rango de fechas opcional, en todo el historial
+  const [texto, setTexto] = useState('')
+  const [buscado, setBuscado] = useState('')
+  const [desde, setDesde] = useState('')
+  const [hasta, setHasta] = useState('')
+  useEffect(() => { const t = setTimeout(() => setBuscado(texto.trim()), 350); return () => clearTimeout(t) }, [texto])
   const yo = perfil?.user_id
   const cargar = useCallback(async () => {
     try {
+      if (filtro === 'buscar') {
+        const palabras = sinTildes(buscado).replace(/[^a-z0-9ñ\s-]/g, ' ').split(/\s+/).filter((w) => w.length >= 2)
+        if (!palabras.length && !desde && !hasta) { setLista([]); setError(''); return }
+        let c = sb.from('vueltas').select('*, recorridos(fecha, vehiculo, estado, numero), transportadores(nombre, telefono)')
+          .order('fecha', { ascending: false }).order('hora', { nullsFirst: false }).order('creado').limit(300)
+        if (desde) c = c.gte('fecha', desde)
+        if (hasta) c = c.lte('fecha', hasta)
+        // Las vocales se buscan como comodín para que "medellin" encuentre "Medellín" y "pena" encuentre "Peña"; abajo se afina sin tildes
+        for (const w of palabras) {
+          const pat = `%${w.replace(/[aeioun]/g, '_')}%`
+          c = c.or(['destino', 'descripcion', 'op', 'direccion', 'municipio', 'contacto', 'resultado', 'solicitante_nombre'].map((k) => `${k}.ilike.${pat}`).join(','))
+        }
+        const filas = await q(c)
+        setLista(filas.filter((v) => palabras.every((w) => sinTildes([v.destino, v.descripcion, v.op, v.direccion, v.municipio, v.contacto, v.resultado, v.solicitante_nombre].join(' ')).includes(w))))
+        setError(''); return
+      }
       let c = sb.from('vueltas').select('*, recorridos(fecha, vehiculo, estado, numero), transportadores(nombre, telefono)').order('fecha').order('hora', { nullsFirst: false }).order('creado')
       if (filtro === 'pendientes') c = c.in('estado', ['pendiente', 'no_hecha'])
       else c = c.gte('fecha', sumarDias(hoy, -30))
       if (filtro === 'mias') c = c.eq('solicitante', yo)
       setLista(await q(c)); setError('')
     } catch (e) { setError(e.message) }
-  }, [filtro, hoy, yo])
+  }, [filtro, hoy, yo, buscado, desde, hasta])
   useEffect(() => { cargar() }, [cargar])
   useEnVivo(cargar, ['vueltas', 'recorridos', 'transportadores'])
   const puedeEditar = (v) => gestor || (v.solicitante === yo && v.estado === 'pendiente' && (!v.recorridos || v.recorridos.estado === 'borrador'))
@@ -92,13 +115,24 @@ function Vueltas({ perfil, gestor, lugares, onLugares }) {
     <div>
       <div className="filtros">
         <div className="segmentado">
-          {[['pendientes', 'Por hacer'], ['mias', 'Las que pedí'], ['todas', 'Todas (último mes)']].map(([k, t]) => (
+          {[['pendientes', 'Por hacer'], ['mias', 'Las que pedí'], ['todas', 'Todas (último mes)'], ['buscar', '🔍 Buscar anteriores']].map(([k, t]) => (
             <button key={k} className={filtro === k ? 'sel' : ''} onClick={() => setFiltro(k)}>{t}</button>))}
         </div>
         <button className="btn" onClick={() => setForm({})}>+ Pedir vuelta</button>
       </div>
+      {filtro === 'buscar' && (
+        <div className="tarjeta log-buscar">
+          <label>Buscar<input type="search" autoFocus value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Cliente, proveedor, dirección, qué se llevó, OP, quién la pidió…" /></label>
+          <label>Desde<input type="date" value={desde} onChange={(e) => setDesde(e.target.value)} /></label>
+          <label>Hasta<input type="date" value={hasta} onChange={(e) => setHasta(e.target.value)} /></label>
+          {(texto || desde || hasta) && <button className="btn-link" onClick={() => { setTexto(''); setDesde(''); setHasta('') }}>Limpiar</button>}
+        </div>
+      )}
       <Aviso>{error}</Aviso>
-      {!lista ? <Cargando /> : lista.length === 0 ? <div className="vacio">No hay vueltas {filtro === 'pendientes' ? 'por hacer' : ''}.</div> : porFecha.map(([f, vs]) => (
+      {filtro === 'buscar' && !buscado && !desde && !hasta ? <div className="vacio">Escribe lo que buscas (por ejemplo el cliente, el proveedor o lo que se llevó) o escoge un rango de fechas. Busca en todas las vueltas, no solo las del último mes.</div>
+        : !lista ? <Cargando /> : lista.length === 0 ? <div className="vacio">{filtro === 'buscar' ? 'No se encontraron vueltas con esa búsqueda.' : `No hay vueltas ${filtro === 'pendientes' ? 'por hacer' : ''}.`}</div> : <>
+      {filtro === 'buscar' && <p className="tenue pequeño">{lista.length >= 300 ? 'Se muestran las 300 más recientes: escribe algo más específico o acota las fechas.' : `${lista.length} ${lista.length === 1 ? 'vuelta encontrada' : 'vueltas encontradas'}, de la más reciente a la más antigua.`}</p>}
+      {porFecha.map(([f, vs]) => (
         <div key={f} className="tarjeta log-dia">
           <h3 className="subt" style={{ marginTop: 0 }}>{diaTxt(f)}{f < hoy && vs.some((v) => v.estado === 'pendiente') ? <span className="badge badge-bad" style={{ marginLeft: 8 }}>atrasada</span> : null}</h3>
           <table className="tabla tabla-click">
@@ -115,7 +149,7 @@ function Vueltas({ perfil, gestor, lugares, onLugares }) {
             ))}</tbody>
           </table>
         </div>
-      ))}
+      ))}</>}
       {form && <FormVuelta inicial={form} lugares={lugares} perfil={perfil} soloLectura={form.id && !puedeEditar(form)} gestor={gestor}
         onClose={() => setForm(null)} onGuardado={() => { setForm(null); cargar(); onLugares() }} />}
     </div>

@@ -911,3 +911,9 @@ fieldset:disabled .tabla-jornada input, fieldset:disabled .tabla-jornada select 
 .trabajo-detalle { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
 .trabajo-sub { margin: 14px 0 8px; font-size: 14px; }
 @media (max-width: 800px) { .trabajo-dis { grid-template-columns: 1fr; } .trabajo-items { position: static; } }
+
+/* Logística · buscar vueltas anteriores */
+.log-buscar { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; padding: 12px; }
+.log-buscar label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
+.log-buscar label:first-child { flex: 1 1 320px; }
+.log-buscar input[type="search"] { width: 100%; }
