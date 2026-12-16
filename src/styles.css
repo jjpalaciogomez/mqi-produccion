@@ -638,7 +638,7 @@ label.check { flex-direction: row; align-items: center; gap: 8px; font-weight: 5
 /* ----- Menú superior: Producción / Pagos / Configuración (se abre al pasar el mouse o con un toque) ----- */
 .barra-sup nav { align-items: center; }
 .menu-sup { position: relative; }
-.menu-titulo { background: none; border: none; color: #cfd6df; font: inherit; font-size: 14.5px; font-weight: 600; padding: 8px 14px; border-radius: 7px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.menu-titulo { text-decoration: none; background: none; border: none; color: #cfd6df; font: inherit; font-size: 14.5px; font-weight: 600; padding: 8px 14px; border-radius: 7px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .menu-titulo:hover, .menu-sup.abierto .menu-titulo { background: rgba(255,255,255,.12); color: #fff; }
 .menu-titulo.activo { color: #fff; box-shadow: inset 0 -2px 0 var(--acento); }
 .menu-flecha { font-size: 11px; opacity: .7; transition: transform .15s; }

@@ -216,10 +216,12 @@ function Shell({ perfil, prueba }) {
   // Empleados (lista única de personal) vive en Configuración
   const itemsPagos = MODULOS.filter(([m]) => modulos.includes(m) && m !== 'empleados').map(([m, t]) => ['/pagos/' + m, t])
   const verEmpleados = modulos.includes('empleados')
-  const itemsProd = soloPagos || soloDiseno ? [] : perfil.rol === 'logistica' ? [['/', 'Logística']] : [
+  const itemsProd = soloPagos || soloDiseno || perfil.rol === 'logistica' ? [] : [
     ['/', 'Tablero de planta'], ['/programacion', 'Programación'],
-    ...(gestor ? [['/logistica', 'Logística'], ['/horas', 'Horas del personal'], ['/indicadores', 'Indicadores']] : []),
+    ...(gestor ? [['/horas', 'Horas del personal'], ['/indicadores', 'Indicadores']] : []),
   ]
+  // Logística es un módulo principal (ya no va dentro de Producción)
+  const verLogistica = gestor || perfil.rol === 'logistica'
   const itemsConfig = gestor ? [['/config/empleados', 'Empleados'], ['/catalogos', 'Catálogos y usuarios'], ['/config/ordenes-tecnicas', 'Órdenes técnicas (plantillas)'], ['/config/nomina', 'Parámetros de nómina'], ['/config/verificacion', 'Verificación de cálculos']] : verEmpleados ? [['/config/empleados', 'Empleados']] : []
 
   let pagina
@@ -252,10 +254,11 @@ function Shell({ perfil, prueba }) {
   return (
     <div className="shell">
       <header className="barra-sup">
-        <div className="marca"><img src="./logo-mqi.png" alt="MQI" className="logo" /><span>{soloPagos ? 'Pagos' : soloDiseno ? 'Diseño' : 'Producción'}</span></div>
+        <div className="marca"><img src="./logo-mqi.png" alt="MQI" className="logo" /><span>{soloPagos ? 'Nómina y HE' : soloDiseno ? 'Diseño' : perfil.rol === 'logistica' ? 'Logística' : 'Producción'}</span></div>
         <nav>
           <Menu titulo="Producción" items={itemsProd} ruta={ruta} />
-          <Menu titulo="Pagos" items={itemsPagos} ruta={ruta} />
+          {verLogistica && <a href="#/logistica" className={'menu-titulo' + (ruta === '/logistica' || (perfil.rol === 'logistica' && ruta === '/') ? ' activo' : '')}>Logística</a>}
+          <Menu titulo="Nómina y HE" items={itemsPagos} ruta={ruta} />
           <Menu titulo="Diseño" items={itemsDiseno} ruta={ruta} />
           <Menu titulo="Configuración" items={itemsConfig} ruta={ruta} />
         </nav>
