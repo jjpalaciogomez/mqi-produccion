@@ -373,10 +373,13 @@ function RutaDelDia({ lugares, transps, perfil, onLugares }) {
         q(sb.from('vueltas').select('*, recorridos(fecha, vehiculo, estado, numero), transportadores(nombre, telefono)').lt('fecha', fecha).in('estado', ['pendiente', 'no_hecha']).gte('fecha', sumarDias(fecha, -60))),
       ])
       const ids = new Set(recs.map((r) => r.id))
-      const vs = [...delDia, ...previas.filter((v) => !v.recorrido_id || !ids.has(v.recorrido_id))]
+      // Las que ya están en la ruta de hoy (u otra ruta vigente) no se vuelven a ofrecer para programar:
+      // solo vuelven si el día de su ruta pasa sin hacerse, o si se marcan "no se pudo hacer"
+      const enRutaVigente = (v) => v.recorrido_id && v.estado === 'pendiente' && v.recorridos?.fecha >= hoy
+      const vs = [...delDia, ...previas.filter((v) => (!v.recorrido_id || !ids.has(v.recorrido_id)) && !enRutaVigente(v))]
       setD({ recs, vs }); setError('')
     } catch (e) { setError(e.message) }
-  }, [fecha])
+  }, [fecha, hoy])
   useEffect(() => { cargar() }, [cargar])
   useEnVivo(cargar, ['vueltas', 'recorridos', 'transportadores'], 20000)
 
