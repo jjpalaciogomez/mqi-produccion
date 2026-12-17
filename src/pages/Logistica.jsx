@@ -437,7 +437,6 @@ function RutaDelDia({ lugares, transps, perfil, onLugares }) {
   })
   const pendDe = (k) => deVeh(k).filter((v) => v.estado === 'pendiente'), fijasDe = (k) => deVeh(k).filter((v) => v.estado !== 'pendiente')
   // Las vueltas ya hechas (o que no se pudieron) no se reordenan: quedan de primeras, como pasaron
-  const ordenar = (veh) => accion(() => guardarOrden(veh, [...fijasDe(veh), ...ordenarParadas(pendDe(veh), planta, cfgRuta[veh] || cfg, fecha, fijasDe(veh))]), 'Paradas ordenadas según la hora pedida, el horario de recepción de cada sitio, el almuerzo y la cercanía.')
   // La propuesta usa la última ruta abierta (sin confirmar) del camión y del mensajero
   const abierta = (veh) => { const ks = cols.filter((c) => vehDe(c) === veh && !bloqueado(c)); return ks[ks.length - 1] || null }
   const proponer = () => accion(async () => {
@@ -497,25 +496,15 @@ function RutaDelDia({ lugares, transps, perfil, onLugares }) {
     if (motivo === 'recoger') await llamar(paso?.carga?.lleva || [v.id], 'cargado')
     else { await llamar([v.id], 'descargado'); await llamar(paso?.vuelve?.lleva || [], 'cargado') }
   })
-  // Sugerir una sola ruta (camión o contratada): toma vueltas de Sin asignar y la ordena
-  const sugerirRuta = (k) => accion(async () => {
+  // Organizar una ruta: reordena de la mejor forma SOLO las vueltas que ya tiene. No saca ninguna ni trae otras de "Sin asignar";
+  // lo ya hecho no se mueve. Tiene en cuenta la hora pedida, el horario de recepción de cada sitio, el almuerzo y la cercanía.
+  const organizarRuta = (k) => accion(async () => {
     const cfgK = cfgRuta[k] || cfg
-    const propias = pendDe(k)
-    let candidatas = sinAsignar
-    if (vehDe(k) === 'externo') {
-      // Ruta contratada: no tiene hora de fin, así que se agrupa por zona (las de la ruta, o la zona con más vueltas sin asignar)
-      const conteo = {}
-      for (const v of sinAsignar.filter((x) => !x.necesita_camion)) { const z = zonaDe(v) || '?'; conteo[z] = (conteo[z] || 0) + 1 }
-      const zonas = new Set(propias.length ? propias.map((v) => zonaDe(v) || '?') : [Object.entries(conteo).sort((a, b) => b[1] - a[1])[0]?.[0]])
-      candidatas = sinAsignar.filter((v) => !v.necesita_camion && zonas.has(zonaDe(v) || '?'))
-    }
-    const p = proponerAsignacion([...propias, ...candidatas], planta, cfgK, fecha)
-    const nuevas = p.camion.filter((v) => !propias.includes(v)).length
-    await guardarOrden(k, [...fijasDe(k), ...p.camion])
-    // Lo que estaba en la ruta y ya no cabe vuelve a Sin asignar
-    const fuera = propias.filter((v) => !p.camion.includes(v))
-    await Promise.all(fuera.map((v) => q(sb.from('vueltas').update({ recorrido_id: null, orden: null }).eq('id', v.id))))
-    setOk(`${nombreRuta(k)}: ${nuevas ? `se agregaron ${nuevas} ${nuevas === 1 ? 'vuelta' : 'vueltas'}` : 'no se agregaron vueltas nuevas'} y quedó ordenada.${fuera.length ? ` ${fuera.length} no alcanzan y volvieron a "Sin asignar".` : ''}`)
+    const nuevo = ordenarParadas(pendDe(k), planta, cfgK, fecha, fijasDe(k))
+    await guardarOrden(k, [...fijasDe(k), ...nuevo])
+    const sim = estimar([...fijasDe(k), ...nuevo], planta, cfgK, fecha).sim
+    const tarde = vehDe(k) !== 'externo' && sim?.regreso > aMin(cfgK.fin)
+    setOk(`${nombreRuta(k)} organizada con las mismas ${nuevo.length} ${nuevo.length === 1 ? 'vuelta pendiente' : 'vueltas pendientes'}: no se sacó ni se agregó ninguna.${tarde ? ' Ojo: aun en el mejor orden no alcanza a regresar antes de la hora de fin; si quieres, saca alguna vuelta a mano.' : ''}`)
   })
   const guardarRec = (k, cambios) => accion(async () => { const r = await asegurarRec(k); await q(sb.from('recorridos').update(cambios).eq('id', r.id)) })
   const marcarHecha = (v, si) => accion(() => q(sb.from('vueltas').update(si ? { estado: 'hecha', hecha_en: new Date().toISOString() } : { estado: 'pendiente', hecha_en: null }).eq('id', v.id)), si ? `${v.destino}: hecha.` : '')
@@ -634,7 +623,7 @@ function RutaDelDia({ lugares, transps, perfil, onLugares }) {
                   {!contratada && ps.length > 0 && est.sim.almuerzo !== null && <div className="tenue pequeño">🍽 almuerzo ≈ {hm(est.sim.almuerzo)}</div>}
                   {pasa && <div className="t-mal pequeño">Regresa después de su hora de fin ({cfg.fin}): mueve algo a otro vehículo o a otro día.</div>}
                   {est.sinUbic > 0 && ps.length > 0 && <div className="tenue pequeño">{est.sinUbic} sin ubicación: el tiempo es aproximado.</div>}
-                  {est.problemas > 0 && <div className="t-mal pequeño">{est.problemas === 1 ? 'Una parada queda' : `${est.problemas} paradas quedan`} fuera de su horario: usa "Ordenar", pásala a otro vehículo o a otro día.</div>}
+                  {est.problemas > 0 && <div className="t-mal pequeño">{est.problemas === 1 ? 'Una parada queda' : `${est.problemas} paradas quedan`} fuera de su horario: usa "Organizar esta ruta", pásala a otro vehículo o a otro día.</div>}
                 </div>
                 <div className="log-ruta-datos">
                   {contratada ? <DatosContratada r={r} transps={transps} ocupado={ocupado} onGuardar={(cambios) => guardarRec(veh, cambios)} /> : <>
@@ -682,10 +671,9 @@ function RutaDelDia({ lugares, transps, perfil, onLugares }) {
                 {!contratada && ps.length > 0 && <PuntoPlanta tipo="regresa" hora={est.regreso} real={est.real} tarde={pasa} fin={cfg.fin} sinPlanta={!planta} />}
                 <div className="log-col-pie">
                   {ps.length === 0 && (numDe(veh) > 1 || contratada || rec(veh)) && !(veh === 'camion:1' && !rec(veh)) && <button className="btn-link peligro" disabled={ocupado} onClick={() => eliminarRuta(veh)} title="Quita esta ruta vacía">Eliminar ruta</button>}
-                  {ps.filter((x) => x.estado === 'pendiente').length > 1 && <button className="btn btn-sec btn-sm" disabled={ocupado} onClick={() => ordenar(veh)} title="Ordena lo que falta; lo ya hecho no se mueve">Ordenar</button>}
                   {!conf && ps.some((x) => x.estado === 'pendiente') && <button className="btn btn-sec btn-sm" disabled={ocupado} onClick={() => sacarTodas(veh)} title="Pasa a Sin asignar todas las vueltas pendientes de esta ruta, para reorganizar">Sacar todas</button>}
                   {conf && <span className="tenue pequeño">Para sacar o mover vueltas, vuelve la ruta a borrador.</span>}
-                  {!conf && <button className="btn btn-sec btn-sm" disabled={ocupado} onClick={() => sugerirRuta(veh)} title={contratada ? 'Llena esta ruta con vueltas de Sin asignar de la misma zona y la ordena' : 'Llena esta ruta con las vueltas de Sin asignar que alcanzan a cumplir horarios y la ordena'}>✨ Sugerir esta ruta</button>}
+                  {ps.filter((x) => x.estado === 'pendiente').length > 1 && <button className="btn btn-sec btn-sm" disabled={ocupado} onClick={() => organizarRuta(veh)} title="Reordena de la mejor forma las vueltas que ya están en esta ruta (hora pedida, horario de recepción, almuerzo y cercanía). No saca ninguna ni agrega otras; lo ya hecho no se mueve.">✨ Organizar esta ruta</button>}
                   {contratada && ps.some((x) => x.estado === 'pendiente') && <button className="btn btn-sec btn-sm" onClick={() => {
                     const pend = ps.filter((x) => x.estado === 'pendiente')
                     const sim = estimar(pend, planta, cr, fecha).sim
