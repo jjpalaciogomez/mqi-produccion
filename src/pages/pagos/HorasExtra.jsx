@@ -269,7 +269,7 @@ function Resumen({ datos, semana, fechas, grupo, cfg, festivos, cadena, inicio, 
 }
 
 // Saldos pendientes por descansos nocturnos y llegadas tarde, con su historial (igual que la hoja)
-function Saldos({ cadena, empPorId }) {
+export function Saldos({ cadena, empPorId }) {
   const [filtro, setFiltro] = useState('')
   const { ordenar, th } = useOrden()
   if (!cadena) return null

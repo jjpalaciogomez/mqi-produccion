@@ -4,6 +4,7 @@ import { useEnVivo } from '../../vivo.js'
 import { Aviso, Badge, Cargando } from '../../ui.jsx'
 import * as M from '../../nomina/motor.js'
 import { hoyCO, fechaCorta, num } from '../../nomina/datos.js'
+import { Saldos } from './HorasExtra.jsx'
 
 const ESTADOS = ['Normal', 'Incapacitado', 'No asistió', 'Vacaciones']
 const C = M.CATEGORIAS
@@ -18,9 +19,41 @@ export default function Jornada(props) {
       {conHoras && <div className="segmentado" style={{ marginBottom: 8 }}>
         <button className={vista === 'registro' ? 'sel' : ''} onClick={() => setVista('registro')}>Registro diario</button>
         <button className={vista === 'horas' ? 'sel' : ''} onClick={() => setVista('horas')}>Horas extra de la semana</button>
+        <button className={vista === 'saldos' ? 'sel' : ''} onClick={() => setVista('saldos')}>Saldos pendientes</button>
       </div>}
       <div style={{ display: vista === 'registro' ? 'block' : 'none' }}><RegistroJornada {...props} /></div>
       {conHoras && vista === 'horas' && <HorasSemana grupo={props.grupo} config={props.config} />}
+      {conHoras && vista === 'saldos' && <SaldosLitografia config={props.config} />}
+    </div>
+  )
+}
+
+// Saldo de horas por devolver de la gente de Litografía (llegadas tarde), con su historial. Solo horas, sin pesos:
+// las horas extra guardadas llegan por una función que no entrega valores en dinero.
+function SaldosLitografia({ config }) {
+  const { cfg, festivos } = config
+  const [datos, setDatos] = useState(null)
+  const [error, setError] = useState('')
+  const cargar = useCallback(async () => {
+    try {
+      const pagina = async (armar) => { const out = []; for (let d = 0; ; d += 1000) { const f = await q(armar().range(d, d + 999)); out.push(...f); if (f.length < 1000) break } return out }
+      const [jornadas, he] = await Promise.all([
+        pagina(() => sb.from('jornadas').select('*').eq('grupo', 'litografia').order('id')),
+        pagina(() => sb.rpc('horas_extra_litografia')),
+      ])
+      setDatos({ jornadas, he }); setError('')
+    } catch (e) { setError(e.message) }
+  }, [])
+  useEffect(() => { cargar() }, [cargar])
+  useEnVivo(cargar, ['jornadas', 'nomina_horas_extra'])
+  const cadena = useMemo(() => (datos ? M.calcularCadenaDescuentosHE(datos.jornadas, datos.he, {}, cfg, festivos) : null), [datos, cfg, festivos])
+  if (error) return <Aviso>{error}</Aviso>
+  if (!datos) return <Cargando />
+  if (!cadena.tardanzas.length && !cadena.descansos.length) return <div className="vacio">No hay horas pendientes por devolver en Litografía.</div>
+  return (
+    <div>
+      <p className="tenue pequeño" style={{ marginTop: 0 }}>Horas que cada persona debe devolver por llegadas tarde (y descansos, si los hay). Se descuentan de sus horas extra de las semanas siguientes, cuando se guardan en Horas extra semanal.</p>
+      <Saldos cadena={cadena} empPorId={{}} />
     </div>
   )
 }
