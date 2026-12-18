@@ -149,7 +149,7 @@ export default function HorasExtra({ config, empleados, soloLectura }) {
         <p className="ayuda-txt">Las horas se calculan solas desde la Jornada (viernes a jueves). Para corregirlas haz clic en la persona antes de guardar. El descuento por descanso nocturno y llegadas tarde se aplica sobre HED, HEN, HEDF y HENF, en ese orden.</p>
       </>}
       {vista === 'resumen' && <Resumen datos={datos} semana={semana} fechas={fechas} grupo={grupo} cfg={cfg} festivos={festivos} cadena={cadena} inicio={inicio} emps={emps} />}
-      {vista === 'saldos' && <Saldos cadena={cadena} empPorId={empPorId} />}
+      {vista === 'saldos' && <Saldos cadena={cadena} empPorId={empPorId} grupo={grupo} />}
       {banco && <ModalBanco res={banco} tipo="HORAS_EXTRA" onClose={() => setBanco(null)} />}
       {editar !== null && filas[editar] && <ModalHoras f={filas[editar]} calc={calc} desdeJornada={desdeJornada[filas[editar].id] || {}}
         onAplicar={(c) => { aplicar(editar, c); setEditar(null) }} onClose={() => setEditar(null)} />}
@@ -269,7 +269,7 @@ function Resumen({ datos, semana, fechas, grupo, cfg, festivos, cadena, inicio, 
 }
 
 // Saldos pendientes por descansos nocturnos y llegadas tarde, con su historial (igual que la hoja)
-export function Saldos({ cadena, empPorId }) {
+export function Saldos({ cadena, empPorId, grupo }) {
   const [filtro, setFiltro] = useState('')
   const { ordenar, th } = useOrden()
   if (!cadena) return null
@@ -283,8 +283,12 @@ export function Saldos({ cadena, empPorId }) {
   Object.entries(cadena.porEmpleado).forEach(([id, sem]) => Object.keys(sem).sort().forEach((w) => { const c = sem[w], x = r(id); x.saldo = c.SaldoFinal
     if (c.AplicadoTotal > 0) { x.descontadas = M.redondear2(x.descontadas + c.AplicadoTotal)
       movs.push({ id, nombre: x.nombre, fecha: M.fechaISOMasDias(w, 6), tipo: 'Descuento', semana: rango(w), horas: -c.AplicadoTotal, detalle: `Se descontaron ${c.AplicadoTotal} h de las extras de esa semana (${M.textoAplicado(c.Aplicado)})${c.SaldoFinal > 0 ? ` · quedan ${c.SaldoFinal} h pendientes` : ' · saldo saldado'}`, orden: M.fechaISOMasDias(w, 7) + '2' }) } }))
-  const lista = Object.values(res).sort((a, b) => b.saldo - a.saldo || a.nombre.localeCompare(b.nombre, 'es'))
-  const mv = movs.filter((m) => !filtro || m.id === filtro).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es') || (a.orden < b.orden ? -1 : a.orden > b.orden ? 1 : 0))
+  // Con grupo (Industrial / Litografía) solo se muestra la gente de ese grupo, según su área
+  const delGrupo = (x) => !grupo || (grupo === 'litografia') === M.esAreaLitografia(empPorId[x.id]?.Area || x.area)
+  const lista = Object.values(res).filter(delGrupo).sort((a, b) => b.saldo - a.saldo || a.nombre.localeCompare(b.nombre, 'es'))
+  if (!lista.length) return <div className="vacio">No hay horas pendientes por devolver{grupo ? ` en ${grupo === 'litografia' ? 'Litografía' : 'Industrial'}` : ''}.</div>
+  const ids = new Set(lista.map((x) => x.id))
+  const mv = movs.filter((m) => ids.has(m.id) && (!filtro || m.id === filtro)).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es') || (a.orden < b.orden ? -1 : a.orden > b.orden ? 1 : 0))
   const enc = ['Empleado', 'Área', 'Por descansos (h)', 'Por llegadas tarde (h)', 'Total generadas', 'Horas ya descontadas', 'Saldo pendiente (h)']
   return (
     <div>
