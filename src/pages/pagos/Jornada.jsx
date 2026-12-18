@@ -10,10 +10,12 @@ const ESTADOS = ['Normal', 'Incapacitado', 'No asistió', 'Vacaciones']
 const C = M.CATEGORIAS
 const NOMBRES_HE = { HED: 'Extra diurna', HEN: 'Extra nocturna', RN: 'Recargo nocturno', HDF: 'Dominical/festiva diurna', HNDF: 'Dominical/festiva nocturna', HEDF: 'Extra dominical/festiva diurna', HENF: 'Extra dominical/festiva nocturna' }
 
-// Jornada: registro diario y (en Litografía) consulta de las horas extra de la semana, solo lectura y sin valores en pesos
+// Jornada: registro diario y (para el usuario de Litografía) consulta de las horas extra de la semana, solo lectura y sin valores en pesos
 export default function Jornada(props) {
   const [vista, setVista] = useState('registro')
-  const conHoras = props.grupo === 'litografia'
+  // Las pestañas de horas y saldos son solo para el usuario de Litografía (no ve Horas extra semanal);
+  // el administrador ve Jornada Litografía igual que Jornada Industrial
+  const conHoras = props.grupo === 'litografia' && props.perfil?.rol === 'litografia'
   return (
     <div>
       {conHoras && <div className="segmentado" style={{ marginBottom: 8 }}>
