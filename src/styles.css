@@ -917,3 +917,7 @@ fieldset:disabled .tabla-jornada input, fieldset:disabled .tabla-jornada select 
 .log-buscar label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 600; }
 .log-buscar label:first-child { flex: 1 1 320px; }
 .log-buscar input[type="search"] { width: 100%; }
+
+/* Colillas de pago */
+.colilla-prev { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 12px; }
+.colilla-prev img { width: 100%; max-width: 820px; border: 1px solid #e5e7eb; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,.06); background: #fff; }

@@ -61,7 +61,7 @@ export default function Empleados({ config, empleados, recargarBase, gestor }) {
   const opciones = useMemo(() => {
     const de = (campo, base) => [...new Set([...(base || []), ...empleados.map((e) => e[campo]).filter(Boolean)])]
     return {
-      areas: de('area', (caus.areas || []).map((a) => a.Area)), bancos: M.BANCOS_ACH.map((b) => b.nombre), empresas: de('empresa', ['MQI', ...(caus.temporales || []).map((t) => t.Nombre)]),
+      areas: (caus.areas || []).map((a) => a.Area),  // solo las áreas de Configuración → Causaciones (si no, la causación falla) bancos: M.BANCOS_ACH.map((b) => b.nombre), empresas: de('empresa', ['MQI', ...(caus.temporales || []).map((t) => t.Nombre)]),
       eps: de('eps', (caus.entidadesEPS || []).map((x) => x.Nombre)), pension: de('pension', [...(caus.entidadesPension || []).map((x) => x.Nombre), 'Jubilado']),
       arl: de('arl', (caus.entidadesARL || []).map((x) => x.Nombre)), caja: de('caja_compensacion', (caus.entidadesCaja || []).map((x) => x.Nombre)),
     }
@@ -164,6 +164,9 @@ function FormEmpleado({ error, d: inicial, opciones, per, persona, gestor, cfg, 
             return (
               <label key={k}>{t}{OBLIG.includes(k) && <span className="mal-txt"> *</span>}
                 {tipo === 'bool' ? <select value={d[k] ? 'Sí' : 'No'} onChange={(e) => setD({ ...d, [k]: e.target.value === 'Sí' })}><option>Sí</option><option>No</option></select>
+                  : k === 'area' ? <select value={d[k] ?? ''} onChange={(e) => setD({ ...d, [k]: e.target.value })}>
+                    <option value="">—</option>{lista.map((o) => <option key={o}>{o}</option>)}
+                    {d[k] && !lista.includes(d[k]) && <option value={d[k]}>{d[k]} (no existe en causaciones: cámbiala)</option>}</select>
                   : lista ? <><input list={'l-' + k} value={d[k] ?? ''} onChange={(e) => setD({ ...d, [k]: e.target.value })} /><datalist id={'l-' + k}>{lista.map((o) => <option key={o} value={o} />)}</datalist></>
                     : <input type={tipo === 'date' ? 'date' : tipo === 'number' ? 'number' : 'text'} value={d[k] ?? ''} onChange={(e) => setD({ ...d, [k]: e.target.value })} />}
               </label>

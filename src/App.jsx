@@ -72,8 +72,8 @@ const VISTAS = [
 // Módulos de Pagos por rol (la base de datos aplica lo mismo; esto solo arma el menú)
 const MODULOS_ROL = {
   admin: MODULOS.map(([m]) => m), direccion: MODULOS.map(([m]) => m),
-  rrhh: ['empleados', 'nomina', 'programados', 'ausentismos', 'vacaciones', 'prima'],
-  contabilidad: ['horasextra', 'nomina', 'empleados', 'programados', 'ausentismos', 'vacaciones', 'prima', 'informes', 'causaciones'],
+  rrhh: ['empleados', 'nomina', 'programados', 'ausentismos', 'vacaciones', 'prima', 'colillas'],
+  contabilidad: ['horasextra', 'nomina', 'empleados', 'programados', 'ausentismos', 'vacaciones', 'prima', 'informes', 'causaciones', 'colillas'],
   litografia: ['jornadalito'],
 }
 const modulosDe = (p) => [...new Set([...(MODULOS_ROL[p.rol] || []), ...(p.modulos_pagos || [])])]

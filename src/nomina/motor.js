@@ -576,6 +576,14 @@ function centrosDelArea(cfg, area) {
   if (!a) throw new Error(`El área "${area || '(sin área)'}" no existe en Configuración → Causaciones.`)
   return { tipo: a.Tipo, centros: a.CentrosCosto && a.CentrosCosto.length ? a.CentrosCosto : [''] }
 }
+// Entidades (EPS, pensión, ARL, caja) se buscan sin importar mayúsculas ni tildes; su NIT es obligatorio
+const normEnt = (t) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase()
+function entidad(lista, nombre, tipo) {
+  const e = (lista || []).find((x) => normEnt(x.Nombre) === normEnt(nombre))
+  if (!e) throw new Error(`Su ${tipo} "${nombre || '(vacía)'}" no está en Configuración → Causaciones (se necesita su NIT).`)
+  if (!String(e.NIT || '').trim()) throw new Error(`La ${tipo} "${e.Nombre}" no tiene NIT en Configuración → Causaciones.`)
+  return e
+}
 function repartir(monto, centros) {
   if (!centros || centros.length <= 1) return [{ centro: (centros && centros[0]) || '', monto }]
   const base = Math.round(monto / centros.length)
@@ -618,17 +626,28 @@ export function splitIncapacidadEmpleadoQuincena(idEmp, qIni, qFin, ausentismos)
 }
 
 // nb = fila de nomina_quincenal (base de datos)
-export function lineasCausacionNormal(emp, nb, cfg, splitIncap, quincena) {
+// cfgNom (parámetros de nómina) se usa para la base de cesantías y prima: salario + auxilio de transporte de los días remunerados
+export function lineasCausacionNormal(emp, nb, cfg, splitIncap, quincena, cfgNom = {}) {
   const lineas = []
   const areaInfo = centrosDelArea(cfg, emp.Area)
   const clave = CAUS_TIPO_A_CLAVE[areaInfo.tipo]
   if (!clave) throw new Error(`El área "${emp.Area}" tiene un Tipo inválido ("${areaInfo.tipo}") en Configuración → Causaciones.`)
   const cuentas = cfg.cuentas[clave]
   const basico = Number(nb.basico) || 0, aux = Number(nb.aux_transporte) || 0, subsidio = Number(nb.subsidio_incapacidad) || 0
-  const base = basico + subsidio
-  const nombreEmp = emp.Nombre, nitEmp = emp.Cedula
+  const base = basico + subsidio   // base de aportes (ARL, pensión empresa, caja)
+  const nombreEmp = emp.Nombre, nitEmp = String(emp.Cedula || '').trim()
+  if (!nitEmp) throw new Error('No tiene cédula registrada en Empleados (el NIT de la causación no puede ir vacío).')
+  // Bases de provisiones: los días remunerados de la quincena cuentan completos (trabajados, incapacidad, vacaciones y
+  // licencias remuneradas); solo se restan las licencias no remuneradas y los días antes del ingreso o después del retiro.
+  const diasRem = Math.max(0, Math.min(15, (Number(nb.dias) || 0) + (Number(nb.incapacidad) || 0) + (Number(nb.dias_vacaciones) || 0) + (Number(nb.dias_licencia) || 0)))
+  const salarioBase = Math.round(((Number(nb.salario) || emp.Salario || 0) / 2) * (diasRem / 15))
+  const califica = emp.TipoContrato !== 'Prestación de servicios' && emp.AuxTransporte === 'Sí'
+    && (!cfgNom.smlv || (Number(nb.salario) || emp.Salario) <= cfgNom.smlv * (cfgNom.topeAuxTransporteSMLV || 2))
+  const auxBase = califica ? (cfgNom.auxTransporte ? Math.round((cfgNom.auxTransporte / 2) * (diasRem / 15)) : aux) : 0
+  const basePrestaciones = salarioBase + auxBase   // cesantías y prima
+  const baseVacaciones = salarioBase                // vacaciones: sin auxilio de transporte
   const desc = emp.Nombre + ' — ' + quincena
-  const comun = { centros: areaInfo.centros, nombreDebito: nombreEmp, nitCredito: nitEmp, nombreCredito: nombreEmp }
+  const comun = { centros: areaInfo.centros, nitDebito: nitEmp, nombreDebito: nombreEmp, nitCredito: nitEmp, nombreCredito: nombreEmp }
   const cS = buscarCuenta(cuentas, 'SUELDOS')
   movimiento(lineas, { ...comun, cuentaDebito: cS.CuentaDebito, cuentaCredito: cS.CuentaCredito, monto: basico, descripcion: 'Sueldos — ' + desc, concepto: 'SUELDOS' })
   if (aux) {
@@ -644,29 +663,45 @@ export function lineasCausacionNormal(emp, nb, cfg, splitIncap, quincena) {
     if (empresa) movimiento(lineas, { ...comun, cuentaDebito: cI.CuentaDebito, cuentaCredito: cI.CuentaCredito, monto: empresa, descripcion: 'Incapacidad (a cargo de la empresa) — ' + desc, concepto: 'INCAPACIDAD' })
     if (cobrar) movimiento(lineas, { cuentaDebito: cxc, cuentaCredito: cI.CuentaCredito, monto: cobrar, descripcion: 'Incapacidad (cuenta por cobrar EPS/ARL) — ' + desc, concepto: 'INCAPACIDAD (CXC EPS/ARL)', centros: null, nitDebito: nitEmp, nombreDebito: nombreEmp, nitCredito: nitEmp, nombreCredito: nombreEmp })
   }
-  if (base) {
-    const ces = Math.round(base * paramNum(cfg, '% Cesantías'))
+  if (basePrestaciones) {
+    const ces = Math.round(basePrestaciones * paramNum(cfg, '% Cesantías'))
     const cC = buscarCuenta(cuentas, 'CESANTÍAS')
     movimiento(lineas, { ...comun, cuentaDebito: cC.CuentaDebito, cuentaCredito: cC.CuentaCredito, monto: ces, descripcion: 'Provisión cesantías — ' + desc, concepto: 'CESANTÍAS' })
     const cIn = buscarCuenta(cuentas, 'INTERÉS DE CESANTÍAS')
     movimiento(lineas, { ...comun, cuentaDebito: cIn.CuentaDebito, cuentaCredito: cIn.CuentaCredito, monto: Math.round(ces * paramNum(cfg, '% Interés de cesantías')), descripcion: 'Provisión interés de cesantías — ' + desc, concepto: 'INTERÉS DE CESANTÍAS' })
     const cP = buscarCuenta(cuentas, 'PRIMA DE SERVICIOS')
-    movimiento(lineas, { ...comun, cuentaDebito: cP.CuentaDebito, cuentaCredito: cP.CuentaCredito, monto: Math.round(base * paramNum(cfg, '% Prima de servicios')), descripcion: 'Provisión prima de servicios — ' + desc, concepto: 'PRIMA DE SERVICIOS' })
+    movimiento(lineas, { ...comun, cuentaDebito: cP.CuentaDebito, cuentaCredito: cP.CuentaCredito, monto: Math.round(basePrestaciones * paramNum(cfg, '% Prima de servicios')), descripcion: 'Provisión prima de servicios — ' + desc, concepto: 'PRIMA DE SERVICIOS' })
     const cV = buscarCuenta(cuentas, 'VACACIONES')
-    movimiento(lineas, { ...comun, cuentaDebito: cV.CuentaDebito, cuentaCredito: cV.CuentaCredito, monto: Math.round(base * paramNum(cfg, '% Vacaciones (provisión contable)')), descripcion: 'Provisión vacaciones — ' + desc, concepto: 'VACACIONES' })
+    movimiento(lineas, { ...comun, cuentaDebito: cV.CuentaDebito, cuentaCredito: cV.CuentaCredito, monto: Math.round(baseVacaciones * paramNum(cfg, '% Vacaciones (provisión contable)')), descripcion: 'Provisión vacaciones — ' + desc, concepto: 'VACACIONES' })
+  }
+  if (base) {
     const cArl = buscarCuenta(cuentas, 'APORTE ADMINISTRADORA DE RIESGOS (ARL)')
     const nivel = (cfg.nivelesRiesgoARL || []).find((n) => n.Nivel === emp.NivelRiesgo)
     if (!nivel) throw new Error(`Tiene un Nivel de riesgo ARL ("${emp.NivelRiesgo}") que no existe en Configuración → Causaciones.`)
-    const entArl = (cfg.entidadesARL || []).find((e) => e.Nombre === emp.ARL)
-    movimiento(lineas, { centros: areaInfo.centros, nombreDebito: nombreEmp, cuentaDebito: cArl.CuentaDebito, cuentaCredito: paramTxt(cfg, 'Cuenta ARL'), monto: Math.round(base * (Number(nivel.Tarifa) || 0)), descripcion: 'Aporte ARL — ' + desc, concepto: 'APORTE ARL', nitCredito: entArl ? entArl.NIT : '', nombreCredito: emp.ARL || '' })
+    const entArl = entidad(cfg.entidadesARL, emp.ARL, 'ARL')
+    movimiento(lineas, { centros: areaInfo.centros, nitDebito: nitEmp, nombreDebito: nombreEmp, cuentaDebito: cArl.CuentaDebito, cuentaCredito: paramTxt(cfg, 'Cuenta ARL'), monto: Math.round(base * (Number(nivel.Tarifa) || 0)), descripcion: 'Aporte ARL — ' + desc, concepto: 'APORTE ARL', nitCredito: entArl.NIT, nombreCredito: entArl.Nombre })
     if (emp.Pension !== 'Jubilado') {
       const cPe = buscarCuenta(cuentas, 'APORTE A FONDO DE PENSIÓN (empresa)')
-      const entP = (cfg.entidadesPension || []).find((e) => e.Nombre === emp.Pension)
-      movimiento(lineas, { centros: areaInfo.centros, nombreDebito: nombreEmp, cuentaDebito: cPe.CuentaDebito, cuentaCredito: paramTxt(cfg, 'Cuenta Fondos de Pensión (empresa y retención empleado)'), monto: Math.round(base * paramNum(cfg, '% Aporte a pensión — empresa')), descripcion: 'Aporte a pensión (empresa) — ' + desc, concepto: 'APORTE PENSIÓN (EMPRESA)', nitCredito: entP ? entP.NIT : '', nombreCredito: emp.Pension || '' })
+      const entP = entidad(cfg.entidadesPension, emp.Pension, 'fondo de pensión')
+      movimiento(lineas, { centros: areaInfo.centros, nitDebito: nitEmp, nombreDebito: nombreEmp, cuentaDebito: cPe.CuentaDebito, cuentaCredito: paramTxt(cfg, 'Cuenta Fondos de Pensión (empresa y retención empleado)'), monto: Math.round(base * paramNum(cfg, '% Aporte a pensión — empresa')), descripcion: 'Aporte a pensión (empresa) — ' + desc, concepto: 'APORTE PENSIÓN (EMPRESA)', nitCredito: entP.NIT, nombreCredito: entP.Nombre })
     }
     const cCa = buscarCuenta(cuentas, 'APORTE A CAJA DE COMPENSACIÓN')
-    const entC = (cfg.entidadesCaja || []).find((e) => e.Nombre === emp.CajaCompensacion)
-    movimiento(lineas, { centros: areaInfo.centros, nombreDebito: nombreEmp, cuentaDebito: cCa.CuentaDebito, cuentaCredito: paramTxt(cfg, 'Cuenta Caja de Compensación Familiar'), monto: Math.round(base * paramNum(cfg, '% Aporte a caja de compensación — empresa')), descripcion: 'Aporte a caja de compensación — ' + desc, concepto: 'APORTE CAJA COMPENSACIÓN', nitCredito: entC ? entC.NIT : '', nombreCredito: emp.CajaCompensacion || '' })
+    const entC = entidad(cfg.entidadesCaja, emp.CajaCompensacion, 'caja de compensación')
+    movimiento(lineas, { centros: areaInfo.centros, nitDebito: nitEmp, nombreDebito: nombreEmp, cuentaDebito: cCa.CuentaDebito, cuentaCredito: paramTxt(cfg, 'Cuenta Caja de Compensación Familiar'), monto: Math.round(base * paramNum(cfg, '% Aporte a caja de compensación — empresa')), descripcion: 'Aporte a caja de compensación — ' + desc, concepto: 'APORTE CAJA COMPENSACIÓN', nitCredito: entC.NIT, nombreCredito: entC.Nombre })
+  }
+  // Descuentos al empleado (salud y pensión, los mismos de la Nómina quincenal): salen del salario por pagar
+  // (débito, NIT del empleado) y quedan por pagar a su EPS y a su fondo de pensión (crédito, NIT de la entidad)
+  const salud = Number(nb.salud) || 0, pensionEmp = Number(nb.pension) || 0
+  const ctaNeto = paramTxt(cfg, 'Cuenta crédito del salario neto a pagar')
+  if (salud) {
+    const entE = entidad(cfg.entidadesEPS, emp.EPS, 'EPS')
+    movimiento(lineas, { cuentaDebito: ctaNeto, cuentaCredito: paramTxt(cfg, 'Cuenta EPS (aporte a entidades de salud)'), monto: salud, descripcion: 'Descuento salud (empleado) — ' + desc, concepto: 'DESCUENTO SALUD (EMPLEADO)',
+      centros: null, nitDebito: nitEmp, nombreDebito: nombreEmp, nitCredito: entE.NIT, nombreCredito: entE.Nombre })
+  }
+  if (pensionEmp) {
+    const entP = entidad(cfg.entidadesPension, emp.Pension, 'fondo de pensión')
+    movimiento(lineas, { cuentaDebito: ctaNeto, cuentaCredito: paramTxt(cfg, 'Cuenta Fondos de Pensión (empresa y retención empleado)'), monto: pensionEmp, descripcion: 'Descuento pensión (empleado) — ' + desc, concepto: 'DESCUENTO PENSIÓN (EMPLEADO)',
+      centros: null, nitDebito: nitEmp, nombreDebito: nombreEmp, nitCredito: entP.NIT, nombreCredito: entP.Nombre })
   }
   return lineas
 }
@@ -676,7 +711,8 @@ export function lineasCausacionTemporal(emp, nb, cfg, quincena) {
   if (!total) return lineas
   const ct = cfg.causacionTemporal
   const desc = emp.Nombre + ' — ' + quincena
-  const o = { nombreDebito: emp.Nombre, nitCredito: emp.Cedula, nombreCredito: emp.Nombre }
+  if (!String(emp.Cedula || '').trim()) throw new Error('No tiene cédula registrada en Empleados (el NIT de la causación no puede ir vacío).')
+  const o = { nitDebito: emp.Cedula, nombreDebito: emp.Nombre, nitCredito: emp.Cedula, nombreCredito: emp.Nombre }
   const c1 = buscarCuenta(ct, 'NÓMINA TEMPORALES')
   movimiento(lineas, { ...o, cuentaDebito: c1.CuentaDebito, cuentaCredito: c1.CuentaCredito, monto: total, descripcion: 'Nómina temporal — ' + desc, concepto: 'NÓMINA TEMPORALES' })
   const ces = Math.round(total * paramNum(cfg, '% Cesantías'))
@@ -690,7 +726,7 @@ export function lineasCausacionTemporal(emp, nb, cfg, quincena) {
   movimiento(lineas, { ...o, cuentaDebito: c5.CuentaDebito, cuentaCredito: c5.CuentaCredito, monto: Math.round(total * paramNum(cfg, '% Vacaciones (provisión contable)')), descripcion: 'Provisión vacaciones (temporal) — ' + desc, concepto: 'VACACIONES TEMPORALES' })
   return lineas
 }
-export function generarCausacionQuincena(quincena, filasNomina, empleadosPorId, ausentismos, cfgCaus) {
+export function generarCausacionQuincena(quincena, filasNomina, empleadosPorId, ausentismos, cfgCaus, cfgNom) {
   const q = parsearQuincena(quincena)
   if (!q) throw new Error(`No se pudo interpretar la quincena "${quincena}".`)
   if (!filasNomina.length) throw new Error(`No hay nómina guardada para "${quincena}". Guárdala primero en Nómina quincenal.`)
@@ -704,13 +740,15 @@ export function generarCausacionQuincena(quincena, filasNomina, empleadosPorId, 
     let ls
     try {
       ls = temporal ? lineasCausacionTemporal(emp, nb, cfgCaus, quincena)
-        : lineasCausacionNormal(emp, nb, cfgCaus, splitIncapacidadEmpleadoQuincena(nb.empleado_id, q.inicio, q.fin, ausentismos), quincena)
+        : lineasCausacionNormal(emp, nb, cfgCaus, splitIncapacidadEmpleadoQuincena(nb.empleado_id, q.inicio, q.fin, ausentismos), quincena, cfgNom)
     } catch (err) { throw new Error(`Empleado ${emp.Nombre} (${nb.empleado_id}): ${err.message}`) }
     ls.forEach((l) => { l.ID_Empleado = nb.empleado_id; l.TipoCausacion = temporal ? 'Temporal' : 'MQI' })
     todas = todas.concat(ls)
   })
   let deb = 0, cre = 0
   todas.forEach((l) => { deb += l.Debito || 0; cre += l.Credito || 0 })
+  const sinNit = todas.find((l) => !String(l.Nit || '').trim())
+  if (sinNit) throw new Error(`Hay una línea sin NIT (${sinNit.Descripcion}). Revisa la cédula del empleado o el NIT de la entidad.`)
   if (Math.round(Math.abs(deb - cre)) > Math.max(1, todas.length)) throw new Error(`La causación no cuadra: Débitos ${deb} vs. Créditos ${cre}.`)
   return { lineas: todas, totalDebito: deb, totalCredito: cre, advertencias }
 }

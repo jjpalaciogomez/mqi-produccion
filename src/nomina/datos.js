@@ -10,7 +10,7 @@ export const fechaCorta = (iso) => (iso ? iso.slice(8, 10) + '/' + iso.slice(5, 
 export const MODULOS = [
   ['jornadalito', 'Jornada Litografía'], ['jornadaindustrial', 'Jornada Industrial'], ['horasextra', 'Horas extra semanal'],
   ['nomina', 'Nómina quincenal'], ['programados', 'Pagos Programados'], ['ausentismos', 'Ausentismos'], ['vacaciones', 'Vacaciones'], ['prima', 'Prima de servicios'],
-  ['informes', 'Informes'], ['causaciones', 'Causaciones'], ['empleados', 'Empleados'],
+  ['informes', 'Informes'], ['causaciones', 'Causaciones'], ['colillas', 'Colillas de pago'], ['empleados', 'Empleados'],
 ]
 
 // Lee todas las filas de una tabla (Supabase devuelve máximo 1000 por consulta)

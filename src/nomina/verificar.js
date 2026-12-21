@@ -75,7 +75,7 @@ export function verificarTodo(d) {
     inf.causaciones.quincenas++
     const nb = d.nomina.filter((r) => r.quincena === q)
     let gen
-    try { gen = M.generarCausacionQuincena(q, nb, porId, d.ausentismos, d.config.causaciones) } catch (e) { inf.causaciones.dif.push({ q, motivo: e.message }); return }
+    try { gen = M.generarCausacionQuincena(q, nb, porId, d.ausentismos, d.config.causaciones, d.config.cfg) } catch (e) { inf.causaciones.dif.push({ q, motivo: e.message }); return }
     const clave = (l) => [l.ID_Empleado ?? l.empleado_id, l.Cuenta ?? l.cuenta, l.CentroCosto ?? l.centro_costo ?? '', l.Concepto ?? l.concepto].join('|')
     const suma = {}
     gen.lineas.forEach((l) => { const k = clave(l); suma[k] = suma[k] || [0, 0, 0, 0]; suma[k][0] += l.Debito; suma[k][1] += l.Credito })

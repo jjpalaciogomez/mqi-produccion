@@ -11,6 +11,7 @@ import Vacaciones from './Vacaciones.jsx'
 import Prima from './Prima.jsx'
 import Informes from './Informes.jsx'
 import Causaciones from './Causaciones.jsx'
+import Colillas from './Colillas.jsx'
 import Empleados from './Empleados.jsx'
 import { AYUDA, ModalAyuda } from './Ayuda.jsx'
 
@@ -61,6 +62,7 @@ export default function Pagos({ modulo, perfil, modulos }) {
       {modulo === 'prima' && <Prima {...props} />}
       {modulo === 'informes' && <Informes {...props} />}
       {modulo === 'causaciones' && <Causaciones {...props} />}
+      {modulo === 'colillas' && <Colillas {...props} />}
       {modulo === 'empleados' && <Empleados {...props} />}
     </div>
   )

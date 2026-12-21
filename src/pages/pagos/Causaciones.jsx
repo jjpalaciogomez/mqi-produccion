@@ -7,7 +7,9 @@ import { pesos, todas, ahoraTexto, empleadosMotor, porId } from '../../nomina/da
 import { descargarTabla } from '../../nomina/xlsx.js'
 import { CausConfig } from './ConfigNomina.jsx'
 
-const ENC = ['Quincena', 'ID línea', 'ID_Empleado', 'Cuenta', 'Descripción', 'C. Costo', 'NIT', 'Nombre', 'Débito', 'Crédito', 'Concepto', 'Tipo', 'Fecha de generación']
+// Débito y crédito van en una sola columna; "Tipo de asiento" dice cuál es: 1 = débito, 2 = crédito
+const ENC = ['Quincena', 'ID línea', 'ID_Empleado', 'Cuenta', 'Descripción', 'C. Costo', 'NIT', 'Nombre', 'Tipo de asiento', 'Débito / crédito', 'Concepto', 'Tipo', 'Fecha de generación']
+const asiento = (l) => { const d = Number(l.debito ?? l.Debito) || 0; return d ? [1, d] : [2, Number(l.credito ?? l.Credito) || 0] }
 
 export default function Causaciones({ config, empleados, recargarBase, soloLectura, gestor }) {
   const emps = useMemo(() => empleadosMotor(empleados), [empleados])
@@ -32,7 +34,7 @@ export default function Causaciones({ config, empleados, recargarBase, soloLectu
   useEffect(() => { if (!quincena && quincenas.length) setQuincena(quincenas[0]) }, [quincenas, quincena])
   const guardadas = datos ? datos.causaciones.filter((c) => c.quincena === quincena).sort((a, b) => a.id_linea - b.id_linea) : []
 
-  const calcular = () => M.generarCausacionQuincena(quincena, datos.nomina.filter((n) => n.quincena === quincena), empPorId, datos.ausentismos, config.causaciones)
+  const calcular = () => M.generarCausacionQuincena(quincena, datos.nomina.filter((n) => n.quincena === quincena), empPorId, datos.ausentismos, config.causaciones, config.cfg)
   const previsualizar = () => { setError(''); try { setVista(calcular()) } catch (e) { setError(e.message) } }
   const generar = async (regenerar) => {
     setError(''); setOk('')
@@ -54,7 +56,7 @@ export default function Causaciones({ config, empleados, recargarBase, soloLectu
     try { await q(sb.from('causaciones').delete().eq('quincena', quincena)); cargar() } catch (e) { setError(e.message) }
   }
   const exportar = (lineas, nombre) => descargarTabla(nombre, ENC, lineas.map((l) => [l.quincena ?? quincena, l.id_linea ?? '', l.empleado_id ?? l.ID_Empleado, l.cuenta ?? l.Cuenta, l.descripcion ?? l.Descripcion,
-    l.centro_costo ?? l.CentroCosto ?? '', l.nit ?? l.Nit ?? '', l.nombre ?? l.Nombre ?? '', Number(l.debito ?? l.Debito), Number(l.credito ?? l.Credito), l.concepto ?? l.Concepto, l.tipo ?? l.TipoCausacion, l.generado_en ?? '']))
+    l.centro_costo ?? l.CentroCosto ?? '', l.nit ?? l.Nit ?? '', l.nombre ?? l.Nombre ?? '', ...asiento(l), l.concepto ?? l.Concepto, l.tipo ?? l.TipoCausacion, l.generado_en ?? '']))
 
   if (!datos) return error ? <Aviso>{error}</Aviso> : <Cargando />
   const resumen = [...new Set(datos.causaciones.map((c) => c.quincena))].map((qq) => {
@@ -82,9 +84,9 @@ export default function Causaciones({ config, empleados, recargarBase, soloLectu
         <div className="tabla-cont"><table className="tabla tabla-pagos"><thead><tr><th>Concepto</th><th>Débito</th><th>Crédito</th></tr></thead>
           <tbody>{Object.entries(porConcepto).map(([k, [d, c]]) => <tr key={k}><td>{k}</td><td className="num">{pesos(d)}</td><td className="num">{pesos(c)}</td></tr>)}</tbody></table></div>
         <details><summary>Ver las {mostrar.length} líneas</summary>
-          <div className="tabla-cont"><table className="tabla tabla-pagos"><thead><tr><th>Cuenta</th><th>Descripción</th><th>C. costo</th><th>NIT</th><th>Nombre</th><th>Débito</th><th>Crédito</th></tr></thead>
+          <div className="tabla-cont"><table className="tabla tabla-pagos"><thead><tr><th>Cuenta</th><th>Descripción</th><th>C. costo</th><th>NIT</th><th>Nombre</th><th className="num">Tipo de asiento</th><th className="num">Débito / crédito</th></tr></thead>
             <tbody>{mostrar.map((l, i) => <tr key={i}><td>{l.cuenta ?? l.Cuenta}</td><td>{l.descripcion ?? l.Descripcion}</td><td>{l.centro_costo ?? l.CentroCosto}</td><td>{l.nit ?? l.Nit}</td><td>{l.nombre ?? l.Nombre}</td>
-              <td className="num">{Number(l.debito ?? l.Debito) ? pesos(l.debito ?? l.Debito) : ''}</td><td className="num">{Number(l.credito ?? l.Credito) ? pesos(l.credito ?? l.Credito) : ''}</td></tr>)}</tbody></table></div>
+              <td className="num" title={asiento(l)[0] === 1 ? 'Débito' : 'Crédito'}>{asiento(l)[0]}</td><td className="num">{pesos(asiento(l)[1])}</td></tr>)}</tbody></table></div>
         </details>
       </>}
       <h3>Causaciones guardadas</h3>

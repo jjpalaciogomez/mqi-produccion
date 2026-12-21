@@ -6,7 +6,7 @@ const crc32 = (b) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
 const colL = (i) => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26) } return s }
 
-function zip(archivos) {
+function zip(archivos, tipo = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') {
   const partes = [], central = []
   let off = 0
   archivos.forEach(({ nombre, datos }) => {
@@ -26,8 +26,11 @@ function zip(archivos) {
   const fin = new DataView(new ArrayBuffer(22))
   fin.setUint32(0, 0x06054b50, true); fin.setUint16(8, archivos.length, true); fin.setUint16(10, archivos.length, true)
   fin.setUint32(12, tamC, true); fin.setUint32(16, off, true)
-  return new Blob([...partes, ...central, new Uint8Array(fin.buffer)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
+  return new Blob([...partes, ...central, new Uint8Array(fin.buffer)], { type: tipo })
 }
+
+// Zip sin compresión (archivos: [{ nombre, datos: Uint8Array }]) — p. ej. varias colillas en un solo archivo
+export const zipArchivos = (archivos, tipo = 'application/zip') => zip(archivos, tipo)
 
 export function crearXlsx(hojas) {
   // hojas: [{ nombre, filas: aoa, anchos?: [n] }]
