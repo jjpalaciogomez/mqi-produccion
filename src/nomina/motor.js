@@ -644,7 +644,9 @@ export function lineasCausacionNormal(emp, nb, cfg, splitIncap, quincena, cfgNom
   const califica = emp.TipoContrato !== 'Prestación de servicios' && emp.AuxTransporte === 'Sí'
     && (!cfgNom.smlv || (Number(nb.salario) || emp.Salario) <= cfgNom.smlv * (cfgNom.topeAuxTransporteSMLV || 2))
   const auxBase = califica ? (cfgNom.auxTransporte ? Math.round((cfgNom.auxTransporte / 2) * (diasRem / 15)) : aux) : 0
-  const basePrestaciones = salarioBase + auxBase   // cesantías y prima
+  // Prestación de servicios (contratistas): solo se causa lo pagado; sin cesantías, prima, vacaciones ni aportes
+  const esPS = emp.TipoContrato === 'Prestación de servicios'
+  const basePrestaciones = esPS ? 0 : salarioBase + auxBase   // cesantías y prima
   const baseVacaciones = salarioBase                // vacaciones: sin auxilio de transporte
   const desc = emp.Nombre + ' — ' + quincena
   const comun = { centros: areaInfo.centros, nitDebito: nitEmp, nombreDebito: nombreEmp, nitCredito: nitEmp, nombreCredito: nombreEmp }
@@ -674,7 +676,7 @@ export function lineasCausacionNormal(emp, nb, cfg, splitIncap, quincena, cfgNom
     const cV = buscarCuenta(cuentas, 'VACACIONES')
     movimiento(lineas, { ...comun, cuentaDebito: cV.CuentaDebito, cuentaCredito: cV.CuentaCredito, monto: Math.round(baseVacaciones * paramNum(cfg, '% Vacaciones (provisión contable)')), descripcion: 'Provisión vacaciones — ' + desc, concepto: 'VACACIONES' })
   }
-  if (base) {
+  if (base && !esPS) {
     const cArl = buscarCuenta(cuentas, 'APORTE ADMINISTRADORA DE RIESGOS (ARL)')
     const nivel = (cfg.nivelesRiesgoARL || []).find((n) => n.Nivel === emp.NivelRiesgo)
     if (!nivel) throw new Error(`Tiene un Nivel de riesgo ARL ("${emp.NivelRiesgo}") que no existe en Configuración → Causaciones.`)
