@@ -614,15 +614,17 @@ function splitDiasIncapacidad(iniReg, finReg, iniClip, finClip, tipo) {
   return { diasEmpresa, diasCobrar }
 }
 export function splitIncapacidadEmpleadoQuincena(idEmp, qIni, qFin, ausentismos) {
-  let e = 0, c = 0
+  let e = 0, c = 0, cArl = 0
   ausentismos.forEach((a) => {
     if (a.empleado_id !== idEmp || a.estado !== 'Activo') return
     if (a.tipo !== 'Incapacidad' && a.tipo !== 'Accidente de trabajo') return
     if (!a.fecha_inicio || !a.fecha_fin || a.fecha_fin < qIni || a.fecha_inicio > qFin) return
     const s = splitDiasIncapacidad(a.fecha_inicio, a.fecha_fin, a.fecha_inicio > qIni ? a.fecha_inicio : qIni, a.fecha_fin < qFin ? a.fecha_fin : qFin, a.tipo)
     e += s.diasEmpresa; c += s.diasCobrar
+    if (a.tipo === 'Accidente de trabajo') cArl += s.diasCobrar
   })
-  return { diasEmpresa: e, diasCobrar: c }
+  // diasCobrarARL: la parte de accidente de trabajo (la paga la ARL); el resto de diasCobrar lo paga la EPS
+  return { diasEmpresa: e, diasCobrar: c, diasCobrarARL: cArl }
 }
 
 // nb = fila de nomina_quincenal (base de datos)
@@ -659,11 +661,24 @@ export function lineasCausacionNormal(emp, nb, cfg, splitIncap, quincena, cfgNom
   if (subsidio) {
     const cI = buscarCuenta(cuentas, 'INCAPACIDAD')
     const totalSplit = splitIncap.diasEmpresa + splitIncap.diasCobrar
-    const cxc = paramTxt(cfg, 'Cuenta por cobrar a EPS/ARL (incapacidad 3+ días / accidente de trabajo)')
-    let cobrar = 0, empresa = subsidio
-    if (totalSplit > 0 && cxc) { cobrar = Math.round(subsidio * (splitIncap.diasCobrar / totalSplit)); empresa = subsidio - cobrar }
+    // La parte que reconoce la EPS (incapacidad desde el día 3) se lleva a la cuenta de la EPS con el NIT de la EPS del
+    // empleado; la de accidente de trabajo, a la cuenta de la ARL con el NIT de la ARL. Así se cruza con los aportes.
+    let cobrarEps = 0, cobrarArl = 0
+    if (totalSplit > 0) {
+      const cobrar = Math.round(subsidio * (splitIncap.diasCobrar / totalSplit))
+      cobrarArl = splitIncap.diasCobrar ? Math.round(cobrar * ((splitIncap.diasCobrarARL || 0) / splitIncap.diasCobrar)) : 0
+      cobrarEps = cobrar - cobrarArl
+    }
+    const empresa = subsidio - cobrarEps - cobrarArl
     if (empresa) movimiento(lineas, { ...comun, cuentaDebito: cI.CuentaDebito, cuentaCredito: cI.CuentaCredito, monto: empresa, descripcion: 'Incapacidad (a cargo de la empresa) — ' + desc, concepto: 'INCAPACIDAD' })
-    if (cobrar) movimiento(lineas, { cuentaDebito: cxc, cuentaCredito: cI.CuentaCredito, monto: cobrar, descripcion: 'Incapacidad (cuenta por cobrar EPS/ARL) — ' + desc, concepto: 'INCAPACIDAD (CXC EPS/ARL)', centros: null, nitDebito: nitEmp, nombreDebito: nombreEmp, nitCredito: nitEmp, nombreCredito: nombreEmp })
+    if (cobrarEps) {
+      const entE = entidad(cfg.entidadesEPS, emp.EPS, 'EPS')
+      movimiento(lineas, { cuentaDebito: paramTxt(cfg, 'Cuenta EPS (aporte a entidades de salud)'), cuentaCredito: cI.CuentaCredito, monto: cobrarEps, descripcion: 'Incapacidad (la reconoce la EPS) — ' + desc, concepto: 'INCAPACIDAD (POR COBRAR EPS)', centros: null, nitDebito: entE.NIT, nombreDebito: entE.Nombre, nitCredito: nitEmp, nombreCredito: nombreEmp })
+    }
+    if (cobrarArl) {
+      const entA = entidad(cfg.entidadesARL, emp.ARL, 'ARL')
+      movimiento(lineas, { cuentaDebito: paramTxt(cfg, 'Cuenta ARL'), cuentaCredito: cI.CuentaCredito, monto: cobrarArl, descripcion: 'Accidente de trabajo (lo reconoce la ARL) — ' + desc, concepto: 'INCAPACIDAD (POR COBRAR ARL)', centros: null, nitDebito: entA.NIT, nombreDebito: entA.Nombre, nitCredito: nitEmp, nombreCredito: nombreEmp })
+    }
   }
   if (basePrestaciones) {
     const ces = Math.round(basePrestaciones * paramNum(cfg, '% Cesantías'))
