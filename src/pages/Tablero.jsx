@@ -17,10 +17,10 @@ export default function Tablero({ gestor, rol }) {
   const [error, setError] = useState('')
   const [filtro, setFiltro] = useState('activas')
   const [buscar, setBuscar] = useState('')
+  const [verAnteriores, setVerAnteriores] = useState(false)
 
   const cargar = useCallback(async () => {
     try {
-      if (filtro === 'anteriores') { setOrdenes([]); setEval({}); return }
       let consulta = sb.from('v_ordenes').select('*')
       if (filtro === 'activas' || filtro === 'ocultas') consulta = consulta.in('estado', ['borrador', 'en_planta'])
       if (filtro === 'diseno') consulta = consulta.eq('estado', 'en_diseno')
@@ -88,16 +88,17 @@ export default function Tablero({ gestor, rol }) {
 
       <div className="filtros">
         <div className="segmentado">
-          {[['activas', 'Activas'], ['ocultas', `Ocultas${filtro === 'activas' && resumen.ocultas ? ` (${resumen.ocultas})` : ''}`], ['diseno', 'En diseño'], ['cerradas', 'Terminadas'], ['todas', 'Todas'], ['anteriores', 'Programa anterior']].map(([v, t]) => (
+          {[['activas', 'Activas'], ['ocultas', `Ocultas${filtro === 'activas' && resumen.ocultas ? ` (${resumen.ocultas})` : ''}`], ['diseno', 'En diseño'], ['cerradas', 'Terminadas'], ['todas', 'Todas']].map(([v, t]) => (
             <button key={v} className={filtro === v ? 'sel' : ''} onClick={() => setFiltro(v)}>{t}</button>
           ))}
         </div>
         <input className="buscar" placeholder="Buscar OP, cliente, proyecto…" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+        {filtro === 'cerradas' && <label className="check pequeño"><input type="checkbox" checked={verAnteriores} onChange={(e) => setVerAnteriores(e.target.checked)} /> Ver también las del programa anterior</label>}
         <button className="btn btn-sec btn-sm" onClick={cargar}>Actualizar</button>
       </div>
 
       <Aviso>{error}</Aviso>
-      {filtro === 'anteriores' ? <OpAnteriores buscar={buscar} rol={rol} /> : !ordenes ? <Cargando /> : lista.length === 0 ? (
+      {!ordenes ? <Cargando /> : lista.length === 0 ? (
         <div className="vacio">No hay órdenes {filtro === 'activas' ? 'activas' : filtro === 'ocultas' ? 'ocultas' : ''}. {gestor && <a href="#/nueva">Crear la primera OP</a>}</div>
       ) : (
         <div className="tabla-cont">
@@ -130,6 +131,12 @@ export default function Tablero({ gestor, rol }) {
               })}
             </tbody>
           </table>
+        </div>
+      )}
+      {filtro === 'cerradas' && verAnteriores && (
+        <div style={{ marginTop: 18 }}>
+          <h3>Del programa anterior</h3>
+          <OpAnteriores buscar={buscar} rol={rol} />
         </div>
       )}
       <p className="nota">El cumplimiento compara la fecha en que termina la OP según la programación (más los días de terceros que van al final) con la fecha de entrega. Las horas por área están dentro de cada OP. Se actualiza cada minuto.</p>
