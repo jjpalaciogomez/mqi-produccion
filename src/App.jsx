@@ -19,6 +19,8 @@ import Verificacion from './pages/pagos/Verificacion.jsx'
 import OrdenesTecnicas from './pages/config/OrdenesTecnicas.jsx'
 import { MODULOS } from './nomina/datos.js'
 import Diseno, { menuDiseno, VISTAS_DISENO } from './pages/diseno/Diseno.jsx'
+import Inventario, { menuInventario, VISTAS_INVENTARIO } from './pages/inventario/Inventario.jsx'
+import FactoresCotizacion from './pages/config/FactoresCotizacion.jsx'
 
 function useRuta() {
   const [h, setH] = useState(window.location.hash || '#/')
@@ -67,7 +69,7 @@ const VISTAS = [
   ['tablet|METAL', 'Tablet Metal'], ['tablet|MADERA', 'Tablet Madera'],
   ['tablet|ACRILICO', 'Tablet Acrílico'], ['tablet|GRAN FORMATO', 'Tablet Gran Formato'],
   ['logistica|', 'Pide vueltas (logística)'], ['conductor|', 'Conductor'],
-  ['rrhh|', 'Recursos Humanos'], ['contabilidad|', 'Contabilidad'], ['litografia|', 'Litografía (jornada)'],
+  ['rrhh|', 'Recursos Humanos'], ['contabilidad|', 'Contabilidad'], ['litografia|', 'Litografía (jornada)'], ['almacenista|', 'Almacenista'],
 ]
 // Módulos de Pagos por rol (la base de datos aplica lo mismo; esto solo arma el menú)
 const MODULOS_ROL = {
@@ -216,20 +218,29 @@ function Shell({ perfil, prueba }) {
   // Empleados (lista única de personal) vive en Configuración
   const itemsPagos = MODULOS.filter(([m]) => modulos.includes(m) && m !== 'empleados').map(([m, t]) => ['/pagos/' + m, t])
   const verEmpleados = modulos.includes('empleados')
-  const itemsProd = soloPagos || soloDiseno || perfil.rol === 'logistica' ? [] : [
+  const almacenista = perfil.rol === 'almacenista'
+  const vistasInv = menuInventario(perfil.rol)
+  const NOMBRE_INV = Object.fromEntries(VISTAS_INVENTARIO)
+  const itemsInv = vistasInv.map((v) => ['/inventario/' + v, NOMBRE_INV[v]])
+  const itemsProd = soloPagos || soloDiseno || almacenista || perfil.rol === 'logistica' ? [] : [
     ['/', 'Tablero de planta'], ['/programacion', 'Programación'],
     ...(gestor ? [['/horas', 'Horas del personal'], ['/indicadores', 'Indicadores']] : []),
   ]
   // Logística es un módulo principal (ya no va dentro de Producción)
   const verLogistica = gestor || perfil.rol === 'logistica'
-  const itemsConfig = gestor ? [['/config/empleados', 'Empleados'], ['/catalogos', 'Catálogos y usuarios'], ['/config/ordenes-tecnicas', 'Órdenes técnicas (plantillas)'], ['/config/nomina', 'Parámetros de nómina'], ['/config/verificacion', 'Verificación de cálculos']] : verEmpleados ? [['/config/empleados', 'Empleados']] : []
+  const itemsConfig = gestor ? [['/config/empleados', 'Empleados'], ['/catalogos', 'Catálogos y usuarios'], ['/config/ordenes-tecnicas', 'Órdenes técnicas (plantillas)'], ['/config/cotizacion', 'Factores para cotizar'], ['/config/nomina', 'Parámetros de nómina'], ['/config/verificacion', 'Verificación de cálculos']] : verEmpleados ? [['/config/empleados', 'Empleados']] : []
 
   let pagina
   const m = ruta.match(/^\/op\/([0-9a-f-]+)/)
   const mp = ruta.match(/^\/pagos\/(\w+)/)
   const md = ruta.match(/^\/diseno(?:\/(\w+))?/)
   const mdo = ruta.match(/^\/diseno\/op\/([0-9a-f-]+)/)
-  if ((ruta === '/config/empleados' || ruta === '/pagos/empleados') && verEmpleados) pagina = <Pagos key="empleados" modulo="empleados" perfil={perfil} modulos={modulos} />
+  const mi = ruta.match(/^\/inventario(?:\/(\w+))?/)
+  if (mi && vistasInv.length) {
+    const v = mi[1] && vistasInv.includes(mi[1]) ? mi[1] : vistasInv[0]
+    pagina = <Inventario key={v} vista={v} perfil={perfil} />
+  } else if (almacenista) pagina = <Inventario key={vistasInv[0]} vista={vistasInv[0]} perfil={perfil} />
+  else if ((ruta === '/config/empleados' || ruta === '/pagos/empleados') && verEmpleados) pagina = <Pagos key="empleados" modulo="empleados" perfil={perfil} modulos={modulos} />
   else if (mdo && (gestor || ['disenador', 'planeador'].includes(perfil.rol))) pagina = <OrdenDetalle key={mdo[1]} id={mdo[1]} perfil={perfil} gestor={gestor} modoDiseno />
   else if (md && vistasDiseno.length) {
     const v = md[1] && vistasDiseno.includes(md[1]) ? md[1] : vistasDiseno[0]
@@ -239,6 +250,7 @@ function Shell({ perfil, prueba }) {
   else if (soloPagos) pagina = itemsPagos.length ? <Pagos key={itemsPagos[0][0]} modulo={itemsPagos[0][0].split('/')[2]} perfil={perfil} modulos={modulos} /> : <p>Sin módulos asignados.</p>
   else if (ruta === '/config/nomina' && gestor) pagina = <ConfigNomina perfil={perfil} />
   else if (ruta === '/config/ordenes-tecnicas' && gestor) pagina = <OrdenesTecnicas />
+  else if (ruta === '/config/cotizacion' && gestor) pagina = <FactoresCotizacion />
   else if (ruta === '/config/verificacion' && gestor) pagina = <Verificacion />
   // Quien solo pide vueltas (compras, Litografía…) ve únicamente Logística
   else if (perfil.rol === 'logistica') pagina = <Logistica perfil={perfil} gestor={false} />
@@ -254,10 +266,11 @@ function Shell({ perfil, prueba }) {
   return (
     <div className="shell">
       <header className="barra-sup">
-        <div className="marca"><img src="./logo-mqi.png" alt="MQI" className="logo" /><span>{soloPagos ? 'Nómina y HE' : soloDiseno ? 'Diseño' : perfil.rol === 'logistica' ? 'Logística' : 'Producción'}</span></div>
+        <div className="marca"><img src="./logo-mqi.png" alt="MQI" className="logo" /><span>{soloPagos ? 'Nómina y HE' : soloDiseno ? 'Diseño' : perfil.rol === 'logistica' ? 'Logística' : almacenista ? 'Inventario' : 'Producción'}</span></div>
         <nav>
           <Menu titulo="Producción" items={itemsProd} ruta={ruta} />
           {verLogistica && <a href="#/logistica" className={'menu-titulo' + (ruta === '/logistica' || (perfil.rol === 'logistica' && ruta === '/') ? ' activo' : '')}>Logística</a>}
+          <Menu titulo="Inventario" items={itemsInv} ruta={ruta} />
           <Menu titulo="Nómina y HE" items={itemsPagos} ruta={ruta} />
           <Menu titulo="Diseño" items={itemsDiseno} ruta={ruta} />
           <Menu titulo="Configuración" items={itemsConfig} ruta={ruta} />
@@ -274,4 +287,4 @@ function Shell({ perfil, prueba }) {
   )
 }
 
-const ROLES = { admin: 'Administrador', direccion: 'Administrador', consulta: 'Consulta', tablet: 'Tablet', logistica: 'Logística', conductor: 'Conductor', rrhh: 'Recursos Humanos', contabilidad: 'Contabilidad', litografia: 'Litografía', disenador: 'Diseño', planeador: 'Diseño (planeador)', comercial: 'Comercial' }
+const ROLES = { admin: 'Administrador', direccion: 'Administrador', consulta: 'Consulta', tablet: 'Tablet', logistica: 'Logística', conductor: 'Conductor', rrhh: 'Recursos Humanos', contabilidad: 'Contabilidad', litografia: 'Litografía', disenador: 'Diseño', planeador: 'Diseño (planeador)', comercial: 'Comercial', almacenista: 'Almacenista' }

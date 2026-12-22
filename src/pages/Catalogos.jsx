@@ -38,7 +38,8 @@ const PERMISOS = {
   litografia: ['Litografía', 'Pagos: solo registra la Jornada de Litografía'],
   disenador: ['Diseñador', 'Diseño: ve sus OT, cambia estado y fechas de diseño, registra sus horas y marca en qué está trabajando'],
   planeador: ['Planeador de diseño', 'Diseño: como el diseñador, y además crea OT y asigna diseñadores'],
-  comercial: ['Comercial (diseño)', 'Diseño: crea OT y ve solo las suyas (sin estado ni fechas de diseño)'],
+  comercial: ['Comercial (diseño)', 'Diseño: crea OT y ve solo las suyas (sin estado ni fechas de diseño). Inventario: crea y edita clientes y proveedores, consulta materiales'],
+  almacenista: ['Almacenista', 'Inventario: materiales, clientes y proveedores, bodegas y unidades'],
 }
 const DISENO = ['disenador', 'planeador', 'comercial']
 // Diseñadores y planeadores se enlazan a un diseñador; comerciales a un comercial (Configuración → Empleados)
