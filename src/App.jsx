@@ -15,7 +15,6 @@ import Logistica from './pages/Logistica.jsx'
 import Conductor from './pages/Conductor.jsx'
 import Pagos from './pages/pagos/Pagos.jsx'
 import ConfigNomina from './pages/pagos/ConfigNomina.jsx'
-import Verificacion from './pages/pagos/Verificacion.jsx'
 import OrdenesTecnicas from './pages/config/OrdenesTecnicas.jsx'
 import { MODULOS } from './nomina/datos.js'
 import Diseno, { menuDiseno, VISTAS_DISENO } from './pages/diseno/Diseno.jsx'
@@ -228,7 +227,7 @@ function Shell({ perfil, prueba }) {
   ]
   // Logística es un módulo principal (ya no va dentro de Producción)
   const verLogistica = gestor || perfil.rol === 'logistica'
-  const itemsConfig = gestor ? [['/config/empleados', 'Empleados'], ...(perfil.rol === 'admin' ? [['/config/usuarios', 'Usuarios']] : []), ['/catalogos', 'Parámetros de producción'], ['/config/ordenes-tecnicas', 'Órdenes técnicas (plantillas)'], ['/config/inventario', 'Inventario y cotización'], ['/config/nomina', 'Parámetros de nómina'], ['/config/verificacion', 'Verificación de cálculos']] : [...(verEmpleados ? [['/config/empleados', 'Empleados']] : []), ...(pestanasInvCot(perfil.rol).length ? [['/config/inventario', 'Inventario y cotización']] : [])]
+  const itemsConfig = gestor ? [['/config/empleados', 'Empleados'], ...(perfil.rol === 'admin' ? [['/config/usuarios', 'Usuarios']] : []), ['/catalogos', 'Parámetros de producción'], ['/config/ordenes-tecnicas', 'Órdenes técnicas (plantillas)'], ['/config/inventario', 'Inventario y cotización'], ['/config/nomina', 'Parámetros de nómina']] : [...(verEmpleados ? [['/config/empleados', 'Empleados']] : []), ...(pestanasInvCot(perfil.rol).length ? [['/config/inventario', 'Inventario y cotización']] : [])]
 
   let pagina
   const m = ruta.match(/^\/op\/([0-9a-f-]+)/)
@@ -252,7 +251,6 @@ function Shell({ perfil, prueba }) {
   else if (soloPagos) pagina = itemsPagos.length ? <Pagos key={itemsPagos[0][0]} modulo={itemsPagos[0][0].split('/')[2]} perfil={perfil} modulos={modulos} /> : <p>Sin módulos asignados.</p>
   else if (ruta === '/config/nomina' && gestor) pagina = <ConfigNomina perfil={perfil} />
   else if (ruta === '/config/ordenes-tecnicas' && gestor) pagina = <OrdenesTecnicas />
-  else if (ruta === '/config/verificacion' && gestor) pagina = <Verificacion />
   // Quien solo pide vueltas (compras, Litografía…) ve únicamente Logística
   else if (perfil.rol === 'logistica') pagina = <Logistica perfil={perfil} gestor={false} />
   else if (ruta === '/logistica' && gestor) pagina = <Logistica perfil={perfil} gestor />

@@ -26,7 +26,6 @@ export default function Verificacion() {
   }
   return (
     <div className="pagos">
-      <div className="titulo-pagina"><h1>Verificación de cálculos</h1></div>
       <p>Recalcula con el motor del programa todo lo que está guardado y lo compara peso a peso. No cambia ningún dato.</p>
       <button className="btn btn-ok" disabled={corriendo} onClick={correr}>{corriendo ? 'Verificando…' : 'Verificar todo'}</button>
       <Aviso>{error}</Aviso>

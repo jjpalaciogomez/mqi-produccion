@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import Verificacion from './Verificacion.jsx'
 import { sb, q } from '../../supabase.js'
 import { Aviso, Cargando } from '../../ui.jsx'
 import { cargarConfig, fechaCorta } from '../../nomina/datos.js'
@@ -51,7 +52,7 @@ export default function ConfigNomina() {
   return (
     <div className="pagos">
       <div className="titulo-pagina"><h1>Parámetros de nómina</h1></div>
-      <div className="segmentado">{[['parametros', 'Parámetros legales y jornada'], ['festivos', 'Festivos'], ['causaciones', 'Causaciones contables']].map(([v, t]) => <button key={v} className={tab === v ? 'sel' : ''} onClick={() => setTab(v)}>{t}</button>)}</div>
+      <div className="segmentado">{[['parametros', 'Parámetros legales y jornada'], ['festivos', 'Festivos'], ['causaciones', 'Causaciones contables'], ['verificacion', 'Verificación de cálculos']].map(([v, t]) => <button key={v} className={tab === v ? 'sel' : ''} onClick={() => setTab(v)}>{t}</button>)}</div>
       <Aviso>{error}</Aviso><Aviso tipo="ok">{ok}</Aviso>
       {tab === 'parametros' && <>
         {PARAMS.map(([sec, ps]) => (
@@ -74,6 +75,7 @@ export default function ConfigNomina() {
         <div className="pagos-pie"><button className="btn btn-ok" onClick={guardar}>Guardar festivos</button></div>
       </div>}
       {tab === 'causaciones' && <CausConfig valor={c.causaciones} onGuardado={cargar} />}
+      {tab === 'verificacion' && <Verificacion />}
     </div>
   )
 }
