@@ -6,6 +6,7 @@ import { useEnVivo } from '../../vivo.js'
 import { Aviso, Cargando, Modal, Badge } from '../../ui.jsx'
 import Importar from './Importar.jsx'
 import { leerTodo, sinTildes } from './util.js'
+import { Existencias, ExistenciasYPrecios, Anteriores } from './Historial.jsx'
 
 const pesos = (n) => (n === null || n === undefined || n === '' ? '' : '$' + Math.round(Number(n)).toLocaleString('es-CO'))
 const fechaTxt = (f) => (f ? new Date(f + 'T12:00:00').toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
@@ -42,17 +43,18 @@ export default function Inventario({ perfil, vista }) {
       <Aviso>{error}</Aviso>
       {vista === 'terceros' && <Terceros {...ctx} />}
       {vista === 'materiales' && <Materiales {...ctx} />}
+      {vista === 'existencias' && <Existencias {...ctx} />}
+      {vista === 'anteriores' && <Anteriores terceros={d.terceros} />}
       {vista === 'bodegas' && <BodegasUnidades {...ctx} />}
       {vista === 'importar' && per.gestor && <Importar onListo={cargar} />}
     </div>
   )
 }
 
-export const VISTAS_INVENTARIO = [['materiales', 'Materiales'], ['terceros', 'Clientes y proveedores']]
+export const VISTAS_INVENTARIO = [['existencias', 'Existencias'], ['materiales', 'Materiales'], ['terceros', 'Clientes y proveedores'], ['anteriores', 'Cotizaciones y OP anteriores']]
 export const menuInventario = (rol) => {
   const p = permisosInventario(rol)
-  if (p.gestor || rol === 'almacenista') return ['materiales', 'terceros']
-  if (rol === 'comercial') return ['terceros', 'materiales']
+  if (p.gestor || rol === 'almacenista' || rol === 'comercial') return VISTAS_INVENTARIO.map(([v]) => v)
   return []
 }
 
@@ -370,7 +372,7 @@ function FormMaterial({ inicial, d, per, categorias, onClose, onGuardado }) {
             <label>Stock mínimo<input type="number" min={0} step="any" value={f.minimo} onChange={set('minimo')} style={{ width: 90 }} /></label>
             <label>Stock máximo<input type="number" min={0} step="any" value={f.maximo} onChange={set('maximo')} style={{ width: 90 }} /></label>
           </div>
-          {inicial.id && <p className="tenue pequeño">Costo promedio: {inicial.costo_promedio != null ? pesos(inicial.costo_promedio) : 'se calculará con las entradas al inventario'}</p>}
+          {inicial.id && <p className="tenue pequeño">Costo promedio ponderado: {inicial.costo_promedio != null ? pesos(inicial.costo_promedio) : 'se calculará con las entradas al inventario'}</p>}
           <div className="fila-form" style={{ alignItems: 'flex-end' }}>
             <label className="crece">Proveedor habitual
               {prov ? <span className="con-unidad"><b>{prov.nombre}</b> {!solo && <button type="button" className="btn-link" onClick={() => setF({ ...f, proveedor_id: '' })}>Cambiar</button>}</span>
@@ -389,6 +391,7 @@ function FormMaterial({ inicial, d, per, categorias, onClose, onGuardado }) {
           <button type="button" className="btn btn-sec" onClick={onClose}>Cerrar</button>
         </div>
       </form>
+      {inicial.id && <ExistenciasYPrecios material={inicial} d={d} />}
     </Modal>
   )
 }
