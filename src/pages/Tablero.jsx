@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { OpAnteriores } from './cotizacion/Anteriores.jsx'
 import { useEnVivo } from '../vivo.js'
 import { sb, q } from '../supabase.js'
 import { Aviso, Barra, Cargando, ESTADO_OP, fmtFecha, fmtMin } from '../ui.jsx'
@@ -19,6 +20,7 @@ export default function Tablero({ gestor, rol }) {
 
   const cargar = useCallback(async () => {
     try {
+      if (filtro === 'anteriores') { setOrdenes([]); setEval({}); return }
       let consulta = sb.from('v_ordenes').select('*')
       if (filtro === 'activas' || filtro === 'ocultas') consulta = consulta.in('estado', ['borrador', 'en_planta'])
       if (filtro === 'diseno') consulta = consulta.eq('estado', 'en_diseno')
@@ -86,7 +88,7 @@ export default function Tablero({ gestor, rol }) {
 
       <div className="filtros">
         <div className="segmentado">
-          {[['activas', 'Activas'], ['ocultas', `Ocultas${filtro === 'activas' && resumen.ocultas ? ` (${resumen.ocultas})` : ''}`], ['diseno', 'En diseño'], ['cerradas', 'Terminadas'], ['todas', 'Todas']].map(([v, t]) => (
+          {[['activas', 'Activas'], ['ocultas', `Ocultas${filtro === 'activas' && resumen.ocultas ? ` (${resumen.ocultas})` : ''}`], ['diseno', 'En diseño'], ['cerradas', 'Terminadas'], ['todas', 'Todas'], ['anteriores', 'Programa anterior']].map(([v, t]) => (
             <button key={v} className={filtro === v ? 'sel' : ''} onClick={() => setFiltro(v)}>{t}</button>
           ))}
         </div>
@@ -95,7 +97,7 @@ export default function Tablero({ gestor, rol }) {
       </div>
 
       <Aviso>{error}</Aviso>
-      {!ordenes ? <Cargando /> : lista.length === 0 ? (
+      {filtro === 'anteriores' ? <OpAnteriores buscar={buscar} rol={rol} /> : !ordenes ? <Cargando /> : lista.length === 0 ? (
         <div className="vacio">No hay órdenes {filtro === 'activas' ? 'activas' : filtro === 'ocultas' ? 'ocultas' : ''}. {gestor && <a href="#/nueva">Crear la primera OP</a>}</div>
       ) : (
         <div className="tabla-cont">

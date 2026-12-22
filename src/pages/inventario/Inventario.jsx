@@ -6,7 +6,7 @@ import { useEnVivo } from '../../vivo.js'
 import { Aviso, Cargando, Modal, Badge } from '../../ui.jsx'
 import Importar from './Importar.jsx'
 import { leerTodo, sinTildes } from './util.js'
-import { Existencias, ExistenciasYPrecios, Anteriores } from './Historial.jsx'
+import { Existencias, ExistenciasYPrecios } from './Historial.jsx'
 
 const pesos = (n) => (n === null || n === undefined || n === '' ? '' : '$' + Math.round(Number(n)).toLocaleString('es-CO'))
 const fechaTxt = (f) => (f ? new Date(f + 'T12:00:00').toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
@@ -44,14 +44,13 @@ export default function Inventario({ perfil, vista }) {
       {vista === 'terceros' && <Terceros {...ctx} />}
       {vista === 'materiales' && <Materiales {...ctx} />}
       {vista === 'existencias' && <Existencias {...ctx} />}
-      {vista === 'anteriores' && <Anteriores terceros={d.terceros} />}
       {vista === 'bodegas' && <BodegasUnidades {...ctx} />}
       {vista === 'importar' && per.gestor && <Importar onListo={cargar} />}
     </div>
   )
 }
 
-export const VISTAS_INVENTARIO = [['existencias', 'Existencias'], ['materiales', 'Materiales'], ['terceros', 'Clientes y proveedores'], ['anteriores', 'Cotizaciones y OP anteriores']]
+export const VISTAS_INVENTARIO = [['existencias', 'Existencias'], ['materiales', 'Materiales'], ['terceros', 'Clientes y proveedores']]
 export const menuInventario = (rol) => {
   const p = permisosInventario(rol)
   if (p.gestor || rol === 'almacenista' || rol === 'comercial') return VISTAS_INVENTARIO.map(([v]) => v)
