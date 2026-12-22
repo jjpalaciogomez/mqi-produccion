@@ -107,7 +107,7 @@ export default function Diseno({ vista, perfil }) {
     // Planeador: las horas de todos (como en la hoja). Diseñador/Comercial: las de sus OT (para el detalle); en "Horas" el diseñador ve solo las suyas
     horas: rol === 'planeador' ? d0.horas : d0.horas.filter((h) => MAY(h.disenador) === yo || d0.ot.some((o) => o.numero === h.ot && (rol === 'comercial' ? MAY(o.comercial) === yo : esMia(o, yo)))),
   }
-  if (!gestor && !yo) return <Aviso>Tu usuario no está enlazado a tu persona de Diseño. Pide al Administrador que lo enlace en Configuración → Catálogos y usuarios.</Aviso>
+  if (!gestor && !yo) return <Aviso>Tu usuario no está enlazado a tu persona de Diseño. Pide al Administrador que lo enlace en Configuración → Usuarios.</Aviso>
 
   const listas = {
     estados: d.cfg.estados || ['Pendiente de asignar', 'En diseño', 'En revisión / cambios', 'Aprobado producción', FIN],

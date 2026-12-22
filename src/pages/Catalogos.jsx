@@ -7,16 +7,15 @@ import { ETIQUETA_MEDIDA, pasosPrincipales, textoMedidas } from '../estandar.js'
 const AREAS = ['METAL', 'MADERA', 'ACRILICO', 'GRAN FORMATO', 'PINTURA', 'INSTALACION']
 
 export default function Catalogos({ perfil }) {
-  const [tab, setTab] = useState(perfil?.rol === 'admin' ? 'usuarios' : 'productos')
+  const [tab, setTab] = useState('productos')
   return (
     <div>
-      <div className="titulo-pagina"><h1>Configuraciones</h1><BotonAyuda clave="catalogos" rol={perfil?.rol} /></div>
+      <div className="titulo-pagina"><h1>Parámetros de producción</h1><BotonAyuda clave="catalogos" rol={perfil?.rol} /></div>
       <div className="segmentado pestañas">
-        {[...(perfil?.rol === 'admin' ? [['usuarios', 'Usuarios']] : []), ['productos', 'Productos y rutas'], ['procesos', 'Procesos'], ['dificultad', 'Dificultad'], ['real', 'Estándar real'], ['lineas', 'Líneas de diseño']].map(([k, t]) => (
+        {[['productos', 'Productos y rutas'], ['procesos', 'Procesos'], ['dificultad', 'Dificultad'], ['real', 'Estándar real'], ['lineas', 'Líneas de diseño']].map(([k, t]) => (
           <button key={k} className={tab === k ? 'sel' : ''} onClick={() => setTab(k)}>{t}</button>
         ))}
       </div>
-      {tab === 'usuarios' && <Usuarios perfil={perfil} />}
       {tab === 'lineas' && <LineasDiseno />}
       {tab === 'productos' && <Productos />}
       {tab === 'procesos' && <Procesos />}
@@ -59,6 +58,16 @@ async function usuarios(body, reintento = true) {
   }
   if (data?.error) throw new Error(data.error)
   return data
+}
+
+// Configuración → Usuarios (solo Administrador)
+export function UsuariosPagina({ perfil }) {
+  return (
+    <div>
+      <div className="titulo-pagina"><h1>Usuarios</h1></div>
+      <Usuarios perfil={perfil} />
+    </div>
+  )
 }
 
 function Usuarios({ perfil }) {

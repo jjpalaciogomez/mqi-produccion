@@ -6,7 +6,7 @@ import Login from './pages/Login.jsx'
 import Tablero from './pages/Tablero.jsx'
 import NuevaOP from './pages/NuevaOP.jsx'
 import OrdenDetalle from './pages/OrdenDetalle.jsx'
-import Catalogos from './pages/Catalogos.jsx'
+import Catalogos, { UsuariosPagina } from './pages/Catalogos.jsx'
 import Tablet from './pages/Tablet.jsx'
 import Horas from './pages/Horas.jsx'
 import Indicadores from './pages/Indicadores.jsx'
@@ -228,7 +228,7 @@ function Shell({ perfil, prueba }) {
   ]
   // Logística es un módulo principal (ya no va dentro de Producción)
   const verLogistica = gestor || perfil.rol === 'logistica'
-  const itemsConfig = gestor ? [['/config/empleados', 'Empleados'], ['/catalogos', 'Catálogos y usuarios'], ['/config/ordenes-tecnicas', 'Órdenes técnicas (plantillas)'], ['/config/inventario', 'Inventario y cotización'], ['/config/nomina', 'Parámetros de nómina'], ['/config/verificacion', 'Verificación de cálculos']] : [...(verEmpleados ? [['/config/empleados', 'Empleados']] : []), ...(pestanasInvCot(perfil.rol).length ? [['/config/inventario', 'Inventario y cotización']] : [])]
+  const itemsConfig = gestor ? [['/config/empleados', 'Empleados'], ...(perfil.rol === 'admin' ? [['/config/usuarios', 'Usuarios']] : []), ['/catalogos', 'Parámetros de producción'], ['/config/ordenes-tecnicas', 'Órdenes técnicas (plantillas)'], ['/config/inventario', 'Inventario y cotización'], ['/config/nomina', 'Parámetros de nómina'], ['/config/verificacion', 'Verificación de cálculos']] : [...(verEmpleados ? [['/config/empleados', 'Empleados']] : []), ...(pestanasInvCot(perfil.rol).length ? [['/config/inventario', 'Inventario y cotización']] : [])]
 
   let pagina
   const m = ruta.match(/^\/op\/([0-9a-f-]+)/)
@@ -259,6 +259,7 @@ function Shell({ perfil, prueba }) {
   else if (m) pagina = <OrdenDetalle id={m[1]} perfil={perfil} gestor={gestor} />
   else if (ruta === '/nueva' && gestor) pagina = <NuevaOP rol={perfil.rol} />
   else if (ruta === '/catalogos' && gestor) pagina = <Catalogos perfil={perfil} />
+  else if (ruta === '/config/usuarios' && perfil.rol === 'admin') pagina = <UsuariosPagina perfil={perfil} />
   else if (ruta === '/horas' && gestor) pagina = <Horas perfil={perfil} />
   else if (ruta === '/programacion') pagina = <Programacion perfil={perfil} gestor={gestor} />
   else if (ruta === '/indicadores' && gestor) pagina = <Indicadores perfil={perfil} />
