@@ -115,7 +115,6 @@ export default function Importar({ onListo }) {
   const t = archivo?.terceros || [], m = archivo?.materiales || []
   return (
     <div>
-      <div className="titulo-pagina"><h1>Importar del programa anterior</h1></div>
       <p className="tenue" style={{ marginTop: -4 }}>Sube el archivo de clientes, proveedores y materiales que se genera desde la copia de seguridad del programa anterior. No incluye contraseñas.
         Puedes repetirlo cuando hagamos el cambio definitivo: por defecto solo agrega lo que no exista y no cambia lo que ya editaron aquí.</p>
       <div className="tarjeta" style={{ padding: 16, maxWidth: 720 }}>

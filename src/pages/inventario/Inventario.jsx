@@ -48,11 +48,10 @@ export default function Inventario({ perfil, vista }) {
   )
 }
 
-export const VISTAS_INVENTARIO = [['materiales', 'Materiales'], ['terceros', 'Clientes y proveedores'], ['bodegas', 'Bodegas y unidades'], ['importar', 'Importar del programa anterior']]
+export const VISTAS_INVENTARIO = [['materiales', 'Materiales'], ['terceros', 'Clientes y proveedores']]
 export const menuInventario = (rol) => {
   const p = permisosInventario(rol)
-  if (p.gestor) return VISTAS_INVENTARIO.map(([v]) => v)
-  if (rol === 'almacenista') return ['materiales', 'terceros', 'bodegas']
+  if (p.gestor || rol === 'almacenista') return ['materiales', 'terceros']
   if (rol === 'comercial') return ['terceros', 'materiales']
   return []
 }
@@ -404,7 +403,6 @@ function BodegasUnidades({ d, per, recargar }) {
   const run = async (fn) => { setError(''); try { await fn(); recargar() } catch (e) { setError(e.message) } }
   return (
     <div>
-      <div className="titulo-pagina"><h1>Bodegas y unidades</h1></div>
       <Aviso>{error}</Aviso>
       <div className="dos-col">
         <div>
@@ -418,11 +416,11 @@ function BodegasUnidades({ d, per, recargar }) {
                 <td>{per.gestor && <button className="btn-link" onClick={() => run(() => q(sb.from('inv_bodegas').update({ activo: !b.activo }).eq('codigo', b.codigo)))}>{b.activo ? 'Desactivar' : 'Activar'}</button>}</td></tr>
             ))}</tbody>
           </table>
-          {per.gestor && <div className="fila-form" style={{ alignItems: 'flex-end' }}>
+          {per.gestor && <div className="form" style={{ marginTop: 10 }}><div className="fila-form" style={{ alignItems: 'flex-end' }}>
             <label>Código<input value={nb.codigo} onChange={(e) => setNb({ ...nb, codigo: e.target.value.toUpperCase() })} style={{ width: 120 }} /></label>
             <label className="crece">Nombre<input value={nb.nombre} onChange={(e) => setNb({ ...nb, nombre: e.target.value })} /></label>
             <button className="btn btn-sm" disabled={!nb.codigo.trim() || !nb.nombre.trim()} onClick={() => run(async () => { await q(sb.from('inv_bodegas').insert({ codigo: nb.codigo.trim(), nombre: nb.nombre.trim(), orden: d.bodegas.length })); setNb({ codigo: '', nombre: '' }) })}>Agregar</button>
-          </div>}
+          </div></div>}
         </div>
         <div>
           <h3>Unidades de medida</h3>
@@ -435,11 +433,11 @@ function BodegasUnidades({ d, per, recargar }) {
                 <td className="num">{usoU[u.codigo] || ''}</td></tr>
             ))}</tbody>
           </table>
-          {per.editaMateriales && <div className="fila-form" style={{ alignItems: 'flex-end' }}>
+          {per.editaMateriales && <div className="form" style={{ marginTop: 10 }}><div className="fila-form" style={{ alignItems: 'flex-end' }}>
             <label>Código<input value={nu.codigo} onChange={(e) => setNu({ ...nu, codigo: e.target.value.toUpperCase() })} style={{ width: 90 }} /></label>
             <label className="crece">Nombre<input value={nu.nombre} onChange={(e) => setNu({ ...nu, nombre: e.target.value })} /></label>
             <button className="btn btn-sm" disabled={!nu.codigo.trim() || !nu.nombre.trim()} onClick={() => run(async () => { await q(sb.from('inv_unidades').insert({ codigo: nu.codigo.trim(), nombre: nu.nombre.trim() })); setNu({ codigo: '', nombre: '' }) })}>Agregar</button>
-          </div>}
+          </div></div>}
         </div>
       </div>
     </div>

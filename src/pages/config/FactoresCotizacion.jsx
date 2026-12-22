@@ -53,7 +53,6 @@ export default function FactoresCotizacion() {
   }
   return (
     <div className="pagos">
-      <div className="titulo-pagina"><h1>Factores para cotizar</h1></div>
       <p className="tenue" style={{ marginTop: -4 }}>
         Precio de cada área = [ material × (1 + desperdicio) + mano de obra × factor indirecto ] ÷ (1 − rentabilidad).
         La mano de obra es horas presupuestadas × valor hora. Instalación y Terceros tienen sus propios factores. Los precios son sin IVA.

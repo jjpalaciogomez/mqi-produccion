@@ -20,7 +20,7 @@ import OrdenesTecnicas from './pages/config/OrdenesTecnicas.jsx'
 import { MODULOS } from './nomina/datos.js'
 import Diseno, { menuDiseno, VISTAS_DISENO } from './pages/diseno/Diseno.jsx'
 import Inventario, { menuInventario, VISTAS_INVENTARIO } from './pages/inventario/Inventario.jsx'
-import FactoresCotizacion from './pages/config/FactoresCotizacion.jsx'
+import InventarioCotizacion, { pestanasInvCot } from './pages/config/InventarioCotizacion.jsx'
 
 function useRuta() {
   const [h, setH] = useState(window.location.hash || '#/')
@@ -228,7 +228,7 @@ function Shell({ perfil, prueba }) {
   ]
   // Logística es un módulo principal (ya no va dentro de Producción)
   const verLogistica = gestor || perfil.rol === 'logistica'
-  const itemsConfig = gestor ? [['/config/empleados', 'Empleados'], ['/catalogos', 'Catálogos y usuarios'], ['/config/ordenes-tecnicas', 'Órdenes técnicas (plantillas)'], ['/config/cotizacion', 'Factores para cotizar'], ['/config/nomina', 'Parámetros de nómina'], ['/config/verificacion', 'Verificación de cálculos']] : verEmpleados ? [['/config/empleados', 'Empleados']] : []
+  const itemsConfig = gestor ? [['/config/empleados', 'Empleados'], ['/catalogos', 'Catálogos y usuarios'], ['/config/ordenes-tecnicas', 'Órdenes técnicas (plantillas)'], ['/config/inventario', 'Inventario y cotización'], ['/config/nomina', 'Parámetros de nómina'], ['/config/verificacion', 'Verificación de cálculos']] : [...(verEmpleados ? [['/config/empleados', 'Empleados']] : []), ...(pestanasInvCot(perfil.rol).length ? [['/config/inventario', 'Inventario y cotización']] : [])]
 
   let pagina
   const m = ruta.match(/^\/op\/([0-9a-f-]+)/)
@@ -236,7 +236,9 @@ function Shell({ perfil, prueba }) {
   const md = ruta.match(/^\/diseno(?:\/(\w+))?/)
   const mdo = ruta.match(/^\/diseno\/op\/([0-9a-f-]+)/)
   const mi = ruta.match(/^\/inventario(?:\/(\w+))?/)
-  if (mi && vistasInv.length) {
+  const mic = ruta.match(/^\/config\/inventario(?:\/(\w+))?/)
+  if (mic && pestanasInvCot(perfil.rol).length) pagina = <InventarioCotizacion key={mic[1] || ''} perfil={perfil} tab={mic[1]} />
+  else if (mi && vistasInv.length) {
     const v = mi[1] && vistasInv.includes(mi[1]) ? mi[1] : vistasInv[0]
     pagina = <Inventario key={v} vista={v} perfil={perfil} />
   } else if (almacenista) pagina = <Inventario key={vistasInv[0]} vista={vistasInv[0]} perfil={perfil} />
@@ -250,7 +252,6 @@ function Shell({ perfil, prueba }) {
   else if (soloPagos) pagina = itemsPagos.length ? <Pagos key={itemsPagos[0][0]} modulo={itemsPagos[0][0].split('/')[2]} perfil={perfil} modulos={modulos} /> : <p>Sin módulos asignados.</p>
   else if (ruta === '/config/nomina' && gestor) pagina = <ConfigNomina perfil={perfil} />
   else if (ruta === '/config/ordenes-tecnicas' && gestor) pagina = <OrdenesTecnicas />
-  else if (ruta === '/config/cotizacion' && gestor) pagina = <FactoresCotizacion />
   else if (ruta === '/config/verificacion' && gestor) pagina = <Verificacion />
   // Quien solo pide vueltas (compras, Litografía…) ve únicamente Logística
   else if (perfil.rol === 'logistica') pagina = <Logistica perfil={perfil} gestor={false} />
