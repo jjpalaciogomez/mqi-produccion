@@ -4,6 +4,7 @@ import { sb, q } from '../../supabase.js'
 import { useEnVivo } from '../../vivo.js'
 import { Aviso, Cargando } from '../../ui.jsx'
 import { leerTodo, sinTildes } from './util.js'
+import { Kardex } from './Movimientos.jsx'
 
 const pesos = (n) => (n === null || n === undefined || n === '' ? '' : '$' + Math.round(Number(n)).toLocaleString('es-CO'))
 const cant = (n) => (n === null || n === undefined ? '' : Number(n).toLocaleString('es-CO', { maximumFractionDigits: 3 }))
@@ -80,6 +81,7 @@ export function Existencias({ d }) {
 // =================== En la ficha del material ===================
 export function ExistenciasYPrecios({ material, d }) {
   const [x, setX] = useState(null)
+  const [kardex, setKardex] = useState(false)
   const [error, setError] = useState('')
   useEffect(() => {
     Promise.all([
@@ -95,7 +97,9 @@ export function ExistenciasYPrecios({ material, d }) {
   return (
     <>
       <div className="bloque-sec">
-        <h4>Existencias {x.ex.length > 0 && <span className="tenue pequeño">· total {cant(total)}{material.costo_promedio ? ` · ${pesos(total * material.costo_promedio)}` : ''}</span>}</h4>
+        <h4>Existencias {x.ex.length > 0 && <span className="tenue pequeño">· total {cant(total)}{material.costo_promedio ? ` · ${pesos(total * material.costo_promedio)}` : ''}</span>}
+          {' '}<button type="button" className="btn-link pequeño" onClick={() => setKardex(true)}>Ver kardex</button></h4>
+        {kardex && <Kardex material={material} d={d} onClose={() => setKardex(false)} />}
         {x.ex.length === 0 ? <p className="tenue pequeño">Sin existencias.</p> : (
           <table className="tabla tabla-compacta"><tbody>{x.ex.map((e) => <tr key={e.bodega}><td>{bodN[e.bodega] || e.bodega}</td><td className="num">{cant(e.cantidad)}</td></tr>)}</tbody></table>
         )}
