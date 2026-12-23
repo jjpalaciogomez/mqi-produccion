@@ -9,7 +9,13 @@ export const CATEGORIAS = ['HED', 'HEN', 'RN', 'HDF', 'HNDF', 'HEDF', 'HENF']
 export const ORDEN_DESCUENTO_HE = ['HED', 'HEN', 'HEDF', 'HENF']
 export const DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
 export const ESTADO_DESCANSO_NOCTURNO = 'Descanso nocturno'
-export const ESTADOS_JORNADA = ['Normal', 'No asistió', 'Incapacitado', 'Vacaciones', 'Permiso', ESTADO_DESCANSO_NOCTURNO]
+// Industrial: todo el tiempo registrado se paga como extra (sin jornada ordinaria ni almuerzo)
+export const ESTADO_EXTRA_TODO = 'EXTRA TODO'
+export const ESTADOS_JORNADA = ['Normal', 'No asistió', 'Incapacitado', 'Vacaciones', 'Permiso', ESTADO_DESCANSO_NOCTURNO, ESTADO_EXTRA_TODO]
+// Estados en los que se registran entrada y salida
+export const conHoras = (estado) => (estado || 'Normal') === 'Normal' || estado === ESTADO_EXTRA_TODO
+// Horas de un día "EXTRA TODO": el tiempo completo entre entrada y salida
+export const horasExtraTodo = (entrada, salida) => calcularHorasSegunda(entrada, salida, false)
 export const FECHA_INICIO_SALDO_TARDANZAS = '2026-11-20'
 export const TOLERANCIA_LLEGADA_TARDE_MIN = 0
 export const AUS_TIPOS = ['Accidente de trabajo', 'Incapacidad', 'Ausentismo sin justa causa', 'Permiso', 'Calamidad', 'Vacaciones']
@@ -241,6 +247,12 @@ export function clasificarSegundaJornada(fecha, horaEntrada, fechaSalida, horaSa
 // Tramos clasificados de una fila de jornada (de la base de datos)
 export function segmentosDeJornada(j, cfg, festivos) {
   const out = []
+  if (j.estado === ESTADO_EXTRA_TODO) {
+    // Todo el tiempo es extra: se clasifica como la segunda jornada (diurna / nocturna / festiva)
+    clasificarSegundaJornada(j.fecha, j.entrada || '', j.fecha, j.salida || '', cfg, festivos)
+      .forEach((t) => out.push({ Fecha: t.Fecha, Clasif: t.Clasif, Segunda: false }))
+    return out
+  }
   const clasif = clasificarDia({ Fecha: j.fecha, HoraEntrada: j.entrada || '', HoraSalida: j.salida || '' }, cfg, festivos)
   if (clasif) out.push({ Fecha: j.fecha, Clasif: clasif, Segunda: false })
   if (j.grupo === 'industrial') {

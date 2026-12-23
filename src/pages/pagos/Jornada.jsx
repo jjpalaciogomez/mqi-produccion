@@ -160,14 +160,14 @@ function RegistroJornada({ grupo, config, gestor }) {
         if (avance && avance[p.id]) return { ...avance[p.id], nombre: p.nombre, area: p.area || '' }
         const r = prev[p.id]
         const estado = r ? r.estado || 'Normal' : 'Normal'
-        const normal = estado === 'Normal'
+        const normal = M.conHoras(estado)
         return {
           id: p.id, nombre: p.nombre, area: p.area || '', estado,
           entrada: r ? (normal ? M.normalizarHora(r.entrada || '') : '') : (lab ? cfg.inicioJornadaNormal || '07:00' : ''),
           salida: r && normal ? M.normalizarHora(r.salida || '') : '',
           observacion: r?.observacion || '',
-          segEntrada: r && (normal || estado === M.ESTADO_DESCANSO_NOCTURNO) ? M.normalizarHora(r.seg_entrada || '') : '',
-          segSalida: r && (normal || estado === M.ESTADO_DESCANSO_NOCTURNO) ? M.normalizarHora(r.seg_salida || '') : '',
+          segEntrada: r && (estado === 'Normal' || estado === M.ESTADO_DESCANSO_NOCTURNO) ? M.normalizarHora(r.seg_entrada || '') : '',
+          segSalida: r && (estado === 'Normal' || estado === M.ESTADO_DESCANSO_NOCTURNO) ? M.normalizarHora(r.seg_salida || '') : '',
           segSiguiente: !!(r && r.seg_fecha_salida && r.seg_fecha_salida > fecha),
         }
       }))
@@ -206,8 +206,8 @@ function RegistroJornada({ grupo, config, gestor }) {
     setFilas((fs) => fs.map((f, j) => {
       if (j !== i) return f
       const n = { ...f, [campo]: v }
-      if (campo === 'estado' && v !== 'Normal') { n.entrada = ''; n.salida = '' }
-      if (campo === 'estado' && v === 'Normal' && !f.entrada && laboral) n.entrada = cfg.inicioJornadaNormal || '07:00'
+      if (campo === 'estado' && !M.conHoras(v)) { n.entrada = ''; n.salida = '' }
+      if (campo === 'estado' && M.conHoras(v) && !f.entrada && laboral) n.entrada = cfg.inicioJornadaNormal || '07:00'
       if (campo === 'estado' && v !== 'Normal' && v !== M.ESTADO_DESCANSO_NOCTURNO) { n.segEntrada = ''; n.segSalida = ''; n.segSiguiente = false }
       // Igual que la hoja: si la 2ª salida es menor que la 2ª entrada, se marca "Día siguiente" solo
       if ((campo === 'segEntrada' || campo === 'segSalida') && M.esHoraValida(n.segEntrada) && M.esHoraValida(n.segSalida))
@@ -226,7 +226,7 @@ function RegistroJornada({ grupo, config, gestor }) {
       // Mismas validaciones de la hoja
       filas.forEach((f) => {
         const desc = f.estado === M.ESTADO_DESCANSO_NOCTURNO
-        if (f.estado !== 'Normal' && !desc) return
+        if (!M.conHoras(f.estado) && !desc) return
         if (industrial && (f.segEntrada || f.segSalida)) {
           if (!M.esHoraValida(f.segEntrada) || !M.esHoraValida(f.segSalida)) throw new Error(`Falta o está mal escrita la hora de entrada/salida de la SEGUNDA jornada de ${f.nombre}. Usa el formato HH:MM (ej. 20:00).`)
           if (M.calcularHorasSegunda(f.segEntrada, f.segSalida, f.segSiguiente) === null) throw new Error(`La segunda jornada de ${f.nombre} no es válida: la salida debe ser posterior a la entrada (si termina al día siguiente, marca "Día siguiente") y no puede durar más de 16 horas.`)
@@ -243,9 +243,9 @@ function RegistroJornada({ grupo, config, gestor }) {
         const nada = !f.entrada && !f.salida
         const tieneSeg = industrial && (estado === 'Normal' || estado === M.ESTADO_DESCANSO_NOCTURNO) && !!(f.segEntrada || f.segSalida)
         if (!laboral && estado === 'Normal' && nada && !tieneSeg) return null
-        const entrada = estado === 'Normal' ? M.normalizarHora(f.entrada || '') : ''
-        const salida = estado === 'Normal' ? M.normalizarHora(f.salida || '') : ''
-        const horas = estado === 'Normal' && !nada ? M.calcularHorasLaboradas(entrada, salida, cfg, laboral) : 0
+        const entrada = M.conHoras(estado) ? M.normalizarHora(f.entrada || '') : ''
+        const salida = M.conHoras(estado) ? M.normalizarHora(f.salida || '') : ''
+        const horas = nada ? 0 : estado === 'Normal' ? M.calcularHorasLaboradas(entrada, salida, cfg, laboral) : estado === M.ESTADO_EXTRA_TODO ? M.horasExtraTodo(entrada, salida) : 0
         const r = { grupo, fecha, empleado_id: f.id, nombre: f.nombre, area: f.area || null, entrada: entrada || null, salida: salida || null,
           horas: horas ?? 0, observacion: f.observacion || null, estado, seg_entrada: null, seg_fecha_salida: null, seg_salida: null, seg_horas: 0 }
         if (tieneSeg) {
@@ -267,7 +267,8 @@ function RegistroJornada({ grupo, config, gestor }) {
 
   const mover = (n) => irA(M.fechaISOMasDias(fecha, n))
   const bloq = yaExiste && !corrigiendo
-  const total = filas.reduce((a, f) => a + (f.estado === 'Normal' ? M.calcularHorasLaboradas(f.entrada, f.salida, cfg, laboral) || 0 : 0), 0)
+  const horasFila = (f) => f.estado === 'Normal' ? M.calcularHorasLaboradas(f.entrada, f.salida, cfg, laboral) : f.estado === M.ESTADO_EXTRA_TODO ? M.horasExtraTodo(f.entrada, f.salida) : 0
+  const total = filas.reduce((a, f) => a + (horasFila(f) || 0), 0)
 
   return (
     <div>
@@ -303,23 +304,24 @@ function RegistroJornada({ grupo, config, gestor }) {
               <tbody>
                 {grupoFilas.map((f) => {
                   const i = filas.indexOf(f)
-                  const normal = f.estado === 'Normal'
-                  const h = normal ? M.calcularHorasLaboradas(f.entrada, f.salida, cfg, laboral) : 0
+                  const normal = M.conHoras(f.estado)
+                  const todoExtra = f.estado === M.ESTADO_EXTRA_TODO
+                  const h = normal ? horasFila(f) : 0
                   const malE = normal && f.entrada && !M.esHoraValida(f.entrada), malS = normal && f.salida && !M.esHoraValida(f.salida)
-                  const tarde = normal && laboral && fecha >= M.FECHA_INICIO_SALDO_TARDANZAS && M.esHoraValida(f.entrada)
+                  const tarde = f.estado === 'Normal' && laboral && fecha >= M.FECHA_INICIO_SALDO_TARDANZAS && M.esHoraValida(f.entrada)
                     ? Math.round((M.textoAHoras(f.entrada) - M.textoAHoras(cfg.inicioJornadaNormal)) * 60) : 0
-                  const permiteSeg = normal || f.estado === M.ESTADO_DESCANSO_NOCTURNO
+                  const permiteSeg = f.estado === 'Normal' || f.estado === M.ESTADO_DESCANSO_NOCTURNO
                   const hs = f.segEntrada || f.segSalida ? M.calcularHorasSegunda(f.segEntrada, f.segSalida, f.segSiguiente) : 0
                   const segAbierta = abiertas[f.id] || f.segEntrada || f.segSalida
                   return (
                     <tr key={f.id} className={!normal ? 'fila-tenue' : ''}>
                       <td className="j-nombre-td" title={`${f.nombre} · ${f.area}`}><b>{f.nombre}</b></td>{!dos && <td className="tenue">{f.area}</td>}
                       <td><select value={f.estado} onChange={(e) => cambiar(i, 'estado', e.target.value)}>
-                        {[...ESTADOS, ...(industrial ? [M.ESTADO_DESCANSO_NOCTURNO] : [])].map((o) => <option key={o}>{o}</option>)}
+                        {[...ESTADOS, ...(industrial ? [M.ESTADO_DESCANSO_NOCTURNO, M.ESTADO_EXTRA_TODO] : [])].map((o) => <option key={o}>{o}</option>)}
                       </select></td>
                       <td><input className={'hora' + (malE ? ' mal' : '')} value={f.entrada} disabled={!normal} onChange={(e) => cambiar(i, 'entrada', e.target.value.trim())} /></td>
                       <td><input className={'hora' + (malS ? ' mal' : '')} value={f.salida} disabled={!normal} onChange={(e) => cambiar(i, 'salida', e.target.value.trim())} /></td>
-                      <td className="num">{normal ? (h === null ? (f.salida ? <span className="mal-txt">Revisa</span> : '') : h) : '—'}{industrial && (hs === null ? <div className="mal-txt seg-h">2ª ?</div> : hs ? <div className="seg-h" title="Horas de la segunda jornada">+{hs}</div> : null)}{tarde > M.TOLERANCIA_LLEGADA_TARDE_MIN && <div className="tarde" title={`Llegó ${tarde} minutos tarde`}>{tarde}′ tarde</div>}</td>
+                      <td className="num">{normal ? (h === null ? (f.salida ? <span className="mal-txt">Revisa</span> : '') : h) : '—'}{todoExtra && h ? <div className="seg-h" title="Todo el tiempo se paga como extra">todo extra</div> : null}{industrial && (hs === null ? <div className="mal-txt seg-h">2ª ?</div> : hs ? <div className="seg-h" title="Horas de la segunda jornada">+{hs}</div> : null)}{tarde > M.TOLERANCIA_LLEGADA_TARDE_MIN && <div className="tarde" title={`Llegó ${tarde} minutos tarde`}>{tarde}′ tarde</div>}</td>
                       {industrial && <td className="j-seg-td">{!segAbierta
                         ? <button className="btn-mini" disabled={!permiteSeg} title="Agregar segunda jornada" onClick={() => setAbiertas((x) => ({ ...x, [f.id]: true }))}>+</button>
                         : <span className="seg-campos">
