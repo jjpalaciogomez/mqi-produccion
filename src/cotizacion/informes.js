@@ -28,7 +28,7 @@ const ESTILO = `
   /* ---- Informe al cliente: compacto y siempre en UNA hoja carta (se reduce solo si no cabe) ---- */
   @page{size:letter;margin:9mm 10mm}
   .cliente body,body.cliente{padding:0;font-size:10.5px;line-height:1.35}
-  body.cliente .hoja{width:195.9mm;margin:0 auto;overflow:hidden} body.cliente .ajuste{width:195.9mm}
+  body.cliente .hoja{width:195.9mm;margin:0 auto;overflow:hidden} body.cliente .ajuste{width:195.9mm;display:flex;flex-direction:column} body.cliente .pie-hoja{margin-top:auto;padding-top:10px}
   @media screen{html.cl{background:#e9ecf0} body.cliente{padding:14px 0} body.cliente .hoja{background:#fff;padding:9mm 10mm;width:215.9mm;height:279.4mm;box-shadow:0 2px 10px rgba(0,0,0,.18)}}
   body.cliente .cab{padding-bottom:8px;margin-bottom:10px;border-bottom-width:2px} body.cliente .cab img{height:44px}
   body.cliente .cab .doc h1{font-size:16px} body.cliente .cab .doc .n{font-size:12px}
@@ -53,12 +53,13 @@ const AJUSTAR = `<script>
     var a = document.querySelector('.ajuste'); if (!a) return
     var z = 1
     for (var i = 0; i < 8; i++) {
-      a.style.zoom = 1; a.style.width = ANCHO / z + 'px'
+      a.style.zoom = 1; a.style.minHeight = ''; a.style.width = ANCHO / z + 'px'
       var nz = Math.min(1, ALTO / a.scrollHeight)
       if (Math.abs(nz - z) < 0.005) { z = Math.min(z, nz); break }
       z = nz
     }
-    a.style.width = ANCHO / z + 'px'; a.style.zoom = z
+    // La hoja ocupa todo el alto: condiciones, cuenta y datos de la empresa quedan siempre abajo
+    a.style.width = ANCHO / z + 'px'; a.style.minHeight = ALTO / z + 'px'; a.style.zoom = z
   }
   if (document.readyState === 'complete') ajustar(); else window.addEventListener('load', ajustar)
 })()
@@ -110,12 +111,13 @@ export function htmlCliente(cot, calc, base) {
   return `${encabezado(cot, base, 'COTIZACIÓN')}
   <table><thead><tr><th style="width:30px">#</th><th>Descripción</th><th class="num">Cantidad</th><th class="num">Valor unitario</th><th class="num">Valor total</th></tr></thead><tbody>${filas}</tbody></table>
   ${totales(calc)}
+  <div class="pie-hoja">
   ${condiciones(cot.condiciones)}
   ${cot.comercial ? `<div class="firma">${esc(cot.comercial)}<br><span class="muted">Más Que Impresos S.A.S.</span></div>` : ''}
   <div class="pie-mqi">
     ${(cot.factores?.informe?.banco ?? BANCO_BASE) ? `<div class="banco">${esc(cot.factores?.informe?.banco ?? BANCO_BASE)}</div>` : ''}
     ${String(cot.factores?.informe?.empresa ?? EMPRESA_BASE).split('\n').map((l) => l.trim()).filter(Boolean).map(esc).join(' · ')}
-  </div>`
+  </div></div>`
 }
 
 export function htmlCosteo(cot, calc, base) {
