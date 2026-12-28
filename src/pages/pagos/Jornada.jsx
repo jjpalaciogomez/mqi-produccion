@@ -6,7 +6,7 @@ import * as M from '../../nomina/motor.js'
 import { hoyCO, fechaCorta, num } from '../../nomina/datos.js'
 import { Saldos } from './HorasExtra.jsx'
 
-const ESTADOS = ['Normal', 'Incapacitado', 'No asistió', 'Vacaciones']
+const ESTADOS = ['Normal', 'Incapacitado', 'No asistió', 'Vacaciones', M.ESTADO_DEBE_TODO]
 const C = M.CATEGORIAS
 const NOMBRES_HE = { HED: 'Extra diurna', HEN: 'Extra nocturna', RN: 'Recargo nocturno', HDF: 'Dominical/festiva diurna', HNDF: 'Dominical/festiva nocturna', HEDF: 'Extra dominical/festiva diurna', HENF: 'Extra dominical/festiva nocturna' }
 

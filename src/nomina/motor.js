@@ -11,7 +11,9 @@ export const DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves'
 export const ESTADO_DESCANSO_NOCTURNO = 'Descanso nocturno'
 // Industrial: todo el tiempo registrado se paga como extra (sin jornada ordinaria ni almuerzo)
 export const ESTADO_EXTRA_TODO = 'EXTRA TODO'
-export const ESTADOS_JORNADA = ['Normal', 'No asistió', 'Incapacitado', 'Vacaciones', 'Permiso', ESTADO_DESCANSO_NOCTURNO, ESTADO_EXTRA_TODO]
+// No trabajó, pero el día no se descuenta de la nómina: todo el día queda como horas por devolver (saldo de horas)
+export const ESTADO_DEBE_TODO = 'Lo debe todo'
+export const ESTADOS_JORNADA = ['Normal', 'No asistió', 'Incapacitado', 'Vacaciones', 'Permiso', ESTADO_DESCANSO_NOCTURNO, ESTADO_EXTRA_TODO, ESTADO_DEBE_TODO]
 // Estados en los que se registran entrada y salida
 export const conHoras = (estado) => (estado || 'Normal') === 'Normal' || estado === ESTADO_EXTRA_TODO
 // Horas de un día "EXTRA TODO": el tiempo completo entre entrada y salida
@@ -292,12 +294,14 @@ export function calcularHorasExtra(emp, input, cfg) {
 export const horasDiaDescanso = (cfg) => { const h = (Number(cfg.divisorMensual) || 0) / 30; return h > 0 && isFinite(h) ? redondear2(h) : 8 }
 
 export function getDescansosNocturnos(jornadas, festivos) {
-  return jornadas.filter((j) => j.grupo === 'industrial' && j.estado === ESTADO_DESCANSO_NOCTURNO && j.empleado_id && j.fecha).map((j) => {
+  // Descanso nocturno (Industrial) y "Lo debe todo" (cualquier grupo): cada día laboral genera un día de horas por devolver
+  return jornadas.filter((j) => j.empleado_id && j.fecha && ((j.grupo === 'industrial' && j.estado === ESTADO_DESCANSO_NOCTURNO) || j.estado === ESTADO_DEBE_TODO)).map((j) => {
     const dow = diaSemana(j.fecha)
     return {
-      ID_Empleado: j.empleado_id, Nombre: j.nombre, Area: j.area || '', Fecha: j.fecha, Dia: DIAS_SEMANA[dow],
+      ID_Empleado: j.empleado_id, Nombre: j.nombre, Area: j.area || '', Fecha: j.fecha, Dia: DIAS_SEMANA[dow], Tipo: j.estado === ESTADO_DEBE_TODO ? 'debe' : 'descanso',
       Laboral: dow !== 0 && dow !== 6 && !festivos.includes(j.fecha),
-      SemanaInicio: viernesDeSemana(fechaISOMasDias(j.fecha, -1)),
+      // El descanso cuenta en la semana del turno nocturno (el día anterior); "Lo debe todo", en la suya
+      SemanaInicio: viernesDeSemana(j.estado === ESTADO_DEBE_TODO ? j.fecha : fechaISOMasDias(j.fecha, -1)),
     }
   })
 }

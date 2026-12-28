@@ -219,7 +219,7 @@ function Resumen({ datos, semana, fechas, grupo, cfg, festivos, cadena, inicio, 
   det.forEach((f) => { const e = fila(f.id); e.dias.push(f.fecha); C.forEach((c) => { e[c] += f[c] }); e.total += f.tot })
   const extra = []
   if (cadena) {
-    cadena.descansos.forEach((d) => { if (!ids.has(d.ID_Empleado) || d.SemanaInicio !== inicio) return; fila(d.ID_Empleado).descansos.push(d); extra.push({ id: d.ID_Empleado, nombre: d.Nombre, fecha: d.Fecha, nota: d.Laboral ? `Descanso nocturno: ${d.Horas} h por devolver` : 'Descanso en día no laboral: no genera horas' }) })
+    cadena.descansos.forEach((d) => { if (!ids.has(d.ID_Empleado) || d.SemanaInicio !== inicio) return; fila(d.ID_Empleado).descansos.push(d); extra.push({ id: d.ID_Empleado, nombre: d.Nombre, fecha: d.Fecha, nota: d.Laboral ? `${d.Tipo === 'debe' ? 'Lo debe todo' : 'Descanso nocturno'}: ${d.Horas} h por devolver` : `${d.Tipo === 'debe' ? 'Lo debe todo' : 'Descanso'} en día no laboral: no genera horas` }) })
     cadena.tardanzas.forEach((t) => { if (!ids.has(t.ID_Empleado) || t.SemanaInicio !== inicio) return; fila(t.ID_Empleado).tardanzas.push(t); extra.push({ id: t.ID_Empleado, nombre: t.Nombre, fecha: t.Fecha, nota: `Llegó ${t.Entrada} (${t.Minutos} min tarde = ${t.Horas} h)` }) })
     Object.keys(guardado).forEach((id) => { if (guardado[id] > 0) fila(id) })
     Object.keys(cadena.porEmpleado).forEach((id) => { if (ids.has(id) && M.saldoAntesDeSemana(cadena, id, inicio) > 0) fila(id) })
@@ -234,7 +234,7 @@ function Resumen({ datos, semana, fechas, grupo, cfg, festivos, cadena, inicio, 
     const r = M.aplicarDescuentoHoras(base, e.saldoAnt + e.debe, empPorId[e.id], cfg)
     e.aplicado = r; e.neto = Math.max(0, e.bruto - r.ValorDescuento)
     e.dias = [...new Set(e.dias)].sort()
-    e.novedades = [...e.descansos.map((d) => `descanso ${fechaCorta(d.Fecha).slice(0, 5)}`), ...e.tardanzas.map((t) => `tarde ${fechaCorta(t.Fecha).slice(0, 5)} (${t.Minutos} min)`)].join(', ')
+    e.novedades = [...e.descansos.map((d) => `${d.Tipo === 'debe' ? 'lo debe todo' : 'descanso'} ${fechaCorta(d.Fecha).slice(0, 5)}`), ...e.tardanzas.map((t) => `tarde ${fechaCorta(t.Fecha).slice(0, 5)} (${t.Minutos} min)`)].join(', ')
     return e
   }).sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'))
   const enc = ['Empleado', 'Área', 'Días con horas', 'Fechas', 'HED', 'HEN', 'RN', 'Dom./festivo', 'Total horas', 'Extras (bruto)', 'Descansos y llegadas tarde', 'Descuento (h)', 'Saldo anterior (h)', 'Neto a pagar', 'Saldo pendiente (h)']
@@ -277,7 +277,7 @@ export function Saldos({ cadena, empPorId, grupo }) {
   const r = (id, nombre, area) => (res[id] = res[id] || { id, nombre: nombre || empPorId[id]?.Nombre || id, area: area || empPorId[id]?.Area || '', desc: 0, tarde: 0, gen: 0, descontadas: 0, saldo: 0 })
   const rango = (w) => `${fechaCorta(w).slice(0, 5)} al ${fechaCorta(M.fechaISOMasDias(w, 6)).slice(0, 5)}`
   cadena.descansos.forEach((d) => { const x = r(d.ID_Empleado, d.Nombre, d.Area); x.gen = M.redondear2(x.gen + (d.Horas || 0)); x.desc = M.redondear2(x.desc + (d.Horas || 0))
-    movs.push({ id: d.ID_Empleado, nombre: x.nombre, fecha: d.Fecha, tipo: 'Descanso', semana: rango(d.SemanaInicio), horas: d.Horas || 0, detalle: d.Laboral ? `Día de descanso por turno nocturno: se deben ${d.Horas} h` : 'Cae en día no laboral: no genera horas por devolver', orden: d.Fecha + '1' }) })
+    movs.push({ id: d.ID_Empleado, nombre: x.nombre, fecha: d.Fecha, tipo: d.Tipo === 'debe' ? 'Lo debe todo' : 'Descanso', semana: rango(d.SemanaInicio), horas: d.Horas || 0, detalle: d.Laboral ? `${d.Tipo === 'debe' ? 'No trabajó y lo debe todo' : 'Día de descanso por turno nocturno'}: se deben ${d.Horas} h` : 'Cae en día no laboral: no genera horas por devolver', orden: d.Fecha + '1' }) })
   cadena.tardanzas.forEach((t) => { const x = r(t.ID_Empleado, t.Nombre, t.Area); x.gen = M.redondear2(x.gen + t.Horas); x.tarde = M.redondear2(x.tarde + t.Horas)
     movs.push({ id: t.ID_Empleado, nombre: x.nombre, fecha: t.Fecha, tipo: 'Llegada tarde', semana: rango(t.SemanaInicio), horas: t.Horas, detalle: `Llegó a las ${t.Entrada} (${t.Minutos} min tarde)${t.Observacion ? ' · ' + t.Observacion : ''}`, orden: t.Fecha + '1' }) })
   Object.entries(cadena.porEmpleado).forEach(([id, sem]) => Object.keys(sem).sort().forEach((w) => { const c = sem[w], x = r(id); x.saldo = c.SaldoFinal

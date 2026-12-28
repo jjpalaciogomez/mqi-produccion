@@ -18,6 +18,7 @@ export const AYUDA = {
       'La hora de salida siempre debe ser posterior a la de entrada — no se permiten turnos que crucen la medianoche.',
       '<b>Guardar día se bloquea</b> si falta o está mal alguna hora en las filas "Normal", pero solo en días laborales. En sábado, domingo o festivo, quien no digite nada simplemente no trabajó ese día.',
       '<b>Incapacitado</b> = con justificación. <b>No asistió</b> = sin justificación.',
+      '<b>Lo debe todo</b> = no trabajó, pero el día no se descuenta de la nómina: cada día de lunes a viernes sin festivo queda como horas por devolver (las mismas de un día de descanso) y se cancelan con sus próximas horas extra, como el saldo de las llegadas tarde.',
       'Horas laboradas = (salida − entrada) − tiempo de almuerzo, según los parámetros de nómina.',
       'Un día ya guardado <b>no se puede modificar</b> desde aquí; solo Gerencia/Administrador puede usar <b>Corregir día</b>.',
       '<b>Llegadas tarde</b> (desde el 20/11/2026): en un día laboral con Estado Normal, si la entrada es posterior al inicio de jornada aparece «X′ tarde». Ese tiempo se suma al saldo pendiente en horas y se cancela con las próximas horas extra (HED, HEN, HEDF, HENF). Si la justificación hace que no deba devolverse, anótalo en Observación y ajusta la hora de entrada.',
