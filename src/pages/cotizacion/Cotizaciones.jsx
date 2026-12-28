@@ -7,6 +7,7 @@ import { Aviso, Badge, Cargando, Modal } from '../../ui.jsx'
 import { leerTodo, sinTildes } from '../inventario/util.js'
 import { calcularCotizacion, calcularParte, AREA_TERCEROS, AREA_INSTALACION, TIPOS_RECARGO } from '../../cotizacion/calculo.js'
 import { abrirInforme } from '../../cotizacion/informes.js'
+import { CONDICIONES_BASE, BANCO_BASE, EMPRESA_BASE, VIGENCIA_BASE, AREAS_NO_COTIZAN } from '../../cotizacion/textos.js'
 
 const pesos = (v) => (v === null || v === undefined || v === '' || isNaN(v) ? '' : '$' + Math.round(Number(v)).toLocaleString('es-CO'))
 const cant = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('es-CO', { maximumFractionDigits: 3 }))
@@ -14,20 +15,6 @@ const fechaTxt = (f) => (f ? new Date(f + 'T12:00:00').toLocaleDateString('es-CO
 const uid = () => Math.random().toString(36).slice(2, 10)
 const ir = (r) => { window.location.hash = r }
 
-// Condiciones que trae cada cotización nueva (se pueden cambiar en cada una)
-export const CONDICIONES_BASE = `Forma de pago: 50% anticipo - 50 % contra entrega.
-Tiempo de entrega (día hábil): A convenir
-
-T&C RESPONSABILIDAD DEL CLIENTE Y CAMBIOS EN EL PROYECTO
-- Si al momento de aprobar el trabajo las características cambian, el precio varía de acuerdo al caso.
-- Se cotiza con materiales y elementos estándar de mercado, si se requiere un material especial o específico se debe de informar para tener en cuenta en la cotización inicial.
-- Los elementos decorativos en el render, no hacen parte de la producción, solo son ilustrativos.
-- Una vez aprobado el render y aceptada esta cotización, se estipula como el aval de producción, se procederá el inicio del proyecto si en medio del proceso surgen cambios estos serán recotizados.
-
-GARANTÍA Y RECOMENDACIONES
-Nos comprometemos a garantizar la calidad del trabajo realizado y de los materiales utilizados en el proyecto según las especificaciones acordadas.
-A demás de nuestro compromiso con la calidad durante la ejecución del proyecto, ofrecemos un periodo de asesoramiento.
-Nos encontramos disponibles para responder sus preguntas, resolver las inquietudes y brindar una orientación sobre el manejo, mantenimiento y cuidado de los elementos instalados.`
 
 export const ESTADOS_COT = {
   borrador: ['Borrador', 'muted'], enviada: ['Enviada', 'info'], aprobada: ['Aprobada', 'ok'],
@@ -36,11 +23,17 @@ export const ESTADOS_COT = {
 const numTxt = (c) => `${c.numero}${c.version > 1 ? ' v' + c.version : ''}`
 
 // Factores vigentes (Configuración → Factores para cotizar + recargos de nómina): foto que se guarda en cada cotización
+// Las condiciones, la vigencia y los datos del pie del informe también salen de Configuración (no se editan en la cotización)
 async function factoresVigentes() {
   const [aj, rec] = await Promise.all([q(sb.from('ajustes').select('valor').eq('clave', 'cotizacion').maybeSingle()), sb.rpc('cot_recargos')])
   const v = aj?.valor || {}
-  return { areas: v.areas || {}, iva: v.iva ?? 19, pct_intervencion: v.pct_intervencion ?? 15, recargos: rec.data || {}, tomados: new Date().toISOString() }
+  const areas = Object.fromEntries(Object.entries(v.areas || {}).filter(([k]) => !AREAS_NO_COTIZAN.includes(k)))
+  return { areas, iva: v.iva ?? 19, pct_intervencion: v.pct_intervencion ?? 15, recargos: rec.data || {}, tomados: new Date().toISOString(),
+    informe: { banco: v.banco ?? BANCO_BASE, empresa: v.empresa ?? EMPRESA_BASE },
+    _condiciones: v.condiciones ?? CONDICIONES_BASE, _vigencia: v.vigencia_dias ?? VIGENCIA_BASE }
 }
+// Separa lo que va a la cotización (condiciones, vigencia) de la foto de factores
+const separar = (f) => { const { _condiciones, _vigencia, ...factores } = f; return { factores, condiciones: _condiciones, vigencia: _vigencia } }
 
 // =================== Lista ===================
 export function ListaCotizaciones({ perfil }) {
@@ -114,8 +107,9 @@ export function EditorCotizacion({ id, perfil }) {
       ])
       setBase({ terceros, lugares, contactos, materiales, areas, unidades })
       if (id === 'nueva') {
-        setCot({ estado: 'borrador', fecha: new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10), vigencia_dias: 30, nombre: '', descripcion: '', condiciones: CONDICIONES_BASE,
-          contacto: '', tercero_id: null, lugar_id: null, ot_numero: '', items: [], instalacion: null, transporte: 0, diseno: 0, factores: await factoresVigentes(), comercial: perfil.nombre || '' })
+        const { factores, condiciones, vigencia } = separar(await factoresVigentes())
+        setCot({ estado: 'borrador', fecha: new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10), vigencia_dias: vigencia, nombre: '', descripcion: '', condiciones,
+          contacto: '', tercero_id: null, lugar_id: null, ot_numero: '', items: [], instalacion: null, transporte: 0, diseno: 0, factores, comercial: perfil.nombre || '' })
       } else {
         const c = await q(sb.from('cotizaciones').select('*').eq('id', id).single())
         setCot(c)
@@ -179,7 +173,7 @@ export function EditorCotizacion({ id, perfil }) {
       if (comoVersion) {
         const max = Math.max(...versiones.map((v) => v.version), cot.version)
         Object.assign(nueva, { numero: cot.numero, version: max + 1 })
-      } else Object.assign(nueva, { nombre: cot.nombre + ' (copia)', factores: await factoresVigentes() })
+      } else { const x = separar(await factoresVigentes()); Object.assign(nueva, { nombre: cot.nombre + ' (copia)', factores: x.factores, condiciones: x.condiciones }) }
       const [n] = await q(sb.from('cotizaciones').insert(filaGuardar(nueva, comoVersion)).select('id'))
       ir('/cotizaciones/' + n.id)
     } catch (e) { setError(e.message) }
@@ -191,9 +185,9 @@ export function EditorCotizacion({ id, perfil }) {
       instalacion: c.instalacion ? { ...c.instalacion, materiales: fix(c.instalacion.materiales) } : c.instalacion }))
     setSucio(true); setOk('Precios de materiales actualizados con el último precio de compra. Guarda para conservarlos.')
   }
-  const actualizarFactores = async () => { set('factores', await factoresVigentes()); setOk('Factores actualizados con los de Configuración. Guarda para conservarlos.') }
+  const actualizarFactores = async () => { const x = separar(await factoresVigentes()); setCot((c) => ({ ...c, factores: x.factores, condiciones: x.condiciones })); setSucio(true); setOk('Factores y condiciones actualizados con los de Configuración. Guarda para conservarlos.') }
 
-  const areasItem = base.areas.filter((a) => a.codigo !== AREA_INSTALACION)
+  const areasItem = base.areas.filter((a) => a.codigo !== AREA_INSTALACION && !AREAS_NO_COTIZAN.includes(a.codigo))
   return (
     <div className="pagos cot-editor">
       <div className="titulo-pagina">
@@ -298,8 +292,7 @@ function Encabezado({ cot, set, base, cliente }) {
         <label>Fecha de cotización<input type="date" value={cot.fecha} onChange={(e) => set('fecha', e.target.value)} /></label>
         <label>Vigencia (días)<input type="number" min={1} value={cot.vigencia_dias} onChange={(e) => set('vigencia_dias', e.target.value)} /></label>
       </div>
-      <label>Condiciones<textarea rows={8} value={cot.condiciones || ''} onChange={(e) => set('condiciones', e.target.value)} />
-        <button type="button" className="btn-link pequeño" style={{ alignSelf: 'flex-start' }} onClick={() => set('condiciones', CONDICIONES_BASE)}>Restaurar condiciones predeterminadas</button></label>
+      <p className="tenue pequeño" style={{ margin: '2px 0 0' }}>Las condiciones, la forma de pago y los datos del pie del informe se toman de Configuración → Inventario y cotización.</p>
     </div>
   )
 }

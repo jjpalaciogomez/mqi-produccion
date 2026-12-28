@@ -1,6 +1,7 @@
 // ----- Informes de la cotización: al cliente (precio por ítem) y costeo interno -----
 // Se abren en una ventana nueva lista para imprimir o guardar como PDF.
 import { AREA_TERCEROS, TIPOS_RECARGO } from './calculo.js'
+import { BANCO_BASE, EMPRESA_BASE } from './textos.js'
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
 const br = (s) => esc(s).replace(/\n/g, '<br>')
@@ -75,8 +76,8 @@ export function htmlCliente(cot, calc, base) {
   ${totales(calc)}
   ${condiciones(cot.condiciones)}
   <div class="firma">${esc(cot.comercial || '')}<br><span class="muted">Más Que Impresos S.A.S.</span></div>
-  <div class="banco">BANCOLOMBIA CTE 625-964665-88 MÁS QUE IMPRESOS S.A.S</div>
-  <div class="empresa">MÁS QUE IMPRESOS S.A.S<br>Nit: 900,561,743-5<br>Cra 52 # 25 - 248 - Av. Guayabal Medellín, Antioquia</div>`
+  ${(cot.factores?.informe?.banco ?? BANCO_BASE) ? `<div class="banco">${esc(cot.factores?.informe?.banco ?? BANCO_BASE)}</div>` : ''}
+  <div class="empresa">${br(cot.factores?.informe?.empresa ?? EMPRESA_BASE)}</div>`
 }
 
 export function htmlCosteo(cot, calc, base) {

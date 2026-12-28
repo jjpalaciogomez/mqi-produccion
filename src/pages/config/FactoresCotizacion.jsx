@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { sb, q } from '../../supabase.js'
 import { Aviso, Cargando } from '../../ui.jsx'
+import { CONDICIONES_BASE, BANCO_BASE, EMPRESA_BASE, VIGENCIA_BASE, AREAS_NO_COTIZAN } from '../../cotizacion/textos.js'
 
 const BASE = { areas: {}, pct_intervencion: 15, iva: 19, op_desde: 3953, cot_desde: 852 }
 const COLS = [
@@ -23,7 +24,8 @@ export default function FactoresCotizacion() {
   const cargar = useCallback(async () => {
     try {
       const [a, aj] = await Promise.all([q(sb.from('areas').select('codigo, nombre').order('nombre')), q(sb.from('ajustes').select('valor').eq('clave', 'cotizacion').maybeSingle())])
-      setAreas(a); setCfg({ ...BASE, ...(aj?.valor || {}), areas: { ...(aj?.valor?.areas || {}) } })
+      setAreas(a.filter((x) => !AREAS_NO_COTIZAN.includes(x.codigo)))
+      setCfg({ ...BASE, condiciones: CONDICIONES_BASE, banco: BANCO_BASE, empresa: EMPRESA_BASE, vigencia_dias: VIGENCIA_BASE, ...(aj?.valor || {}), areas: { ...(aj?.valor?.areas || {}) } })
     } catch (e) { setError(e.message) }
   }, [])
   useEffect(() => { cargar() }, [cargar])
@@ -38,7 +40,7 @@ export default function FactoresCotizacion() {
       const r = num(cfg.areas[a.codigo]?.rentabilidad)
       if (r !== null && (r < 0 || r >= 100)) return setError(`La rentabilidad de ${a.nombre} debe estar entre 0 y 99 %.`)
     }
-    const valor = { ...cfg, pct_intervencion: num(cfg.pct_intervencion) ?? 15, iva: num(cfg.iva) ?? 19, op_desde: num(cfg.op_desde) ?? 3953, cot_desde: num(cfg.cot_desde) ?? 852,
+    const valor = { ...cfg, pct_intervencion: num(cfg.pct_intervencion) ?? 15, iva: num(cfg.iva) ?? 19, op_desde: num(cfg.op_desde) ?? 3953, cot_desde: num(cfg.cot_desde) ?? 852, vigencia_dias: num(cfg.vigencia_dias) ?? VIGENCIA_BASE,
       areas: Object.fromEntries(areas.map((a) => [a.codigo, Object.fromEntries(COLS.map(([k]) => [k, num(cfg.areas[a.codigo]?.[k])]))])) }
     setGuardando(true)
     try { await q(sb.from('ajustes').upsert({ clave: 'cotizacion', valor })); setOk('Guardado.') } catch (e) { setError(e.message) }
@@ -79,6 +81,15 @@ export default function FactoresCotizacion() {
         <label title="Número de OP con el que arranca la numeración desde las cotizaciones (continúa la del programa anterior)">Primera OP desde cotización<input type="number" min={1} value={cfg.op_desde ?? ''} onChange={(e) => setGen('op_desde', e.target.value)} style={{ width: 100 }} /></label>
       </div></div>
       <p className="tenue pequeño">La instalación se cotiza con la hora del área Instalación × el recargo de ley que corresponda (los factores de horas extra de Parámetros de nómina: fuera de jornada, nocturna, dominical…), más el porcentaje de arriba por cada intervención adicional.</p>
+      <h3>Informe al cliente</h3>
+      <p className="tenue pequeño" style={{ marginTop: -4 }}>Se copian a cada cotización nueva y no se editan desde la cotización. En una cotización ya hecha se actualizan con "Actualizar factores".
+        En las condiciones, una línea en MAYÚSCULAS sale como título centrado y "Etiqueta: valor" sale en dos columnas.</p>
+      <div className="form">
+        <label style={{ maxWidth: 220 }}>Vigencia predeterminada (días)<input type="number" min={1} value={cfg.vigencia_dias ?? ''} onChange={(e) => setGen('vigencia_dias', e.target.value)} /></label>
+        <label>Condiciones (forma de pago, entrega, T&amp;C, garantía…)<textarea rows={16} value={cfg.condiciones ?? ''} onChange={(e) => setGen('condiciones', e.target.value)} /></label>
+        <label>Franja de la cuenta bancaria<input value={cfg.banco ?? ''} onChange={(e) => setGen('banco', e.target.value)} /></label>
+        <label>Datos de la empresa (pie del informe)<textarea rows={3} value={cfg.empresa ?? ''} onChange={(e) => setGen('empresa', e.target.value)} /></label>
+      </div>
       <div className="acciones"><button className="btn" onClick={guardar} disabled={guardando}>{guardando ? 'Guardando…' : 'Guardar'}</button></div>
     </div>
   )
