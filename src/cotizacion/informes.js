@@ -106,7 +106,7 @@ function condiciones(texto) {
 }
 
 export function htmlCliente(cot, calc, base) {
-  const filas = (cot.items || []).map((it, i) => `<tr><td>${i + 1}</td><td><strong>${esc(it.nombre)}</strong>${it.descripcion ? `<div class="desc">${br(it.descripcion)}</div>` : ''}</td>
+  const filas = (cot.items || []).map((it, i) => `<tr><td>${i + 1}</td><td>${br(String(it.descripcion || '').trim() || it.nombre)}</td>
     <td class="num">${cant(it.cantidad)}</td><td class="num">${pesos(calc.items[i].unitario)}</td><td class="num">${pesos(calc.items[i].total)}</td></tr>`).join('')
   return `${encabezado(cot, base, 'COTIZACIÓN')}
   <table><thead><tr><th style="width:30px">#</th><th>Descripción</th><th class="num">Cantidad</th><th class="num">Valor unitario</th><th class="num">Valor total</th></tr></thead><tbody>${filas}</tbody></table>
