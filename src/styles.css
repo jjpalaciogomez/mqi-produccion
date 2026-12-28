@@ -929,3 +929,23 @@ fieldset:disabled .tabla-jornada input, fieldset:disabled .tabla-jornada select 
 .lista-simple li { padding: 4px 6px; border-bottom: 1px solid var(--borde, #eee); }
 .dos-col { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; align-items: start; }
 @media (max-width: 900px) { .dos-col { grid-template-columns: 1fr; } }
+
+/* ----- Cotización ----- */
+.cot-editor .titulo-pagina h1 { display: flex; align-items: center; gap: 10px; }
+.cot-h2 { font-size: 16px; margin: 18px 0 8px; }
+.cot-item { border: 1px solid var(--borde, #e3e3e3); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; background: var(--fondo-tarjeta, #fff); }
+.cot-item-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.cot-n { min-width: 22px; height: 22px; border-radius: 11px; background: #1d2433; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
+.cot-nombre { flex: 1; min-width: 220px; font-weight: 600; }
+.cot-item-precio { margin-left: auto; white-space: nowrap; }
+.cot-item-btns { display: flex; gap: 6px; align-items: center; }
+.cot-desc { width: 100%; margin: 8px 0 4px; }
+.cot-area { border-left: 3px solid #c9d2e0; padding: 6px 0 6px 10px; margin: 8px 0; }
+.cot-area-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 4px; }
+.cot-buscar-mat { width: 100%; max-width: 520px; margin-top: 4px; }
+.cot-agregar-area { margin-top: 6px; display: flex; gap: 8px; }
+.cot-inst { border-style: dashed; }
+.cot-totales { margin-top: 14px; }
+.cot-total td { font-size: 16px; border-top: 2px solid #1d2433; }
+.cot-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 6px; padding: 8px 0; }
+.titulo-pagina { gap: 10px; }

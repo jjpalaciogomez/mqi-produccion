@@ -1,0 +1,489 @@
+// ----- Módulo Cotizaciones · Etapa 4 -----
+// Lista, editor (ítems por unidad → áreas con horas y materiales, terceros, instalación), estados,
+// versiones, clonar, historial y los dos informes (cliente y costeo interno).
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { sb, q } from '../../supabase.js'
+import { Aviso, Badge, Cargando, Modal } from '../../ui.jsx'
+import { leerTodo, sinTildes } from '../inventario/util.js'
+import { calcularCotizacion, calcularParte, AREA_TERCEROS, AREA_INSTALACION, TIPOS_RECARGO } from '../../cotizacion/calculo.js'
+import { abrirInforme } from '../../cotizacion/informes.js'
+
+const pesos = (v) => (v === null || v === undefined || v === '' || isNaN(v) ? '' : '$' + Math.round(Number(v)).toLocaleString('es-CO'))
+const cant = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('es-CO', { maximumFractionDigits: 3 }))
+const fechaTxt = (f) => (f ? new Date(f + 'T12:00:00').toLocaleDateString('es-CO', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
+const uid = () => Math.random().toString(36).slice(2, 10)
+const ir = (r) => { window.location.hash = r }
+
+export const ESTADOS_COT = {
+  borrador: ['Borrador', 'muted'], enviada: ['Enviada', 'info'], aprobada: ['Aprobada', 'ok'],
+  rechazada: ['Rechazada', 'warn'], en_op: ['En OP', 'ok'], anulada: ['Anulada', 'bad'],
+}
+const numTxt = (c) => `${c.numero}${c.version > 1 ? ' v' + c.version : ''}`
+
+// Factores vigentes (Configuración → Factores para cotizar + recargos de nómina): foto que se guarda en cada cotización
+async function factoresVigentes() {
+  const [aj, rec] = await Promise.all([q(sb.from('ajustes').select('valor').eq('clave', 'cotizacion').maybeSingle()), sb.rpc('cot_recargos')])
+  const v = aj?.valor || {}
+  return { areas: v.areas || {}, iva: v.iva ?? 19, pct_intervencion: v.pct_intervencion ?? 15, recargos: rec.data || {}, tomados: new Date().toISOString() }
+}
+
+// =================== Lista ===================
+export function ListaCotizaciones({ perfil }) {
+  const [lista, setLista] = useState(null)
+  const [error, setError] = useState('')
+  const [estado, setEstado] = useState('activas')
+  const [buscar, setBuscar] = useState('')
+  const [terN, setTerN] = useState({})
+  const cargar = useCallback(async () => {
+    try {
+      const [c, t] = await Promise.all([
+        leerTodo('cotizaciones', 'id, numero, version, estado, fecha, nombre, tercero_id, comercial, total, op_numero, actualizado', 'numero', 'version'),
+        leerTodo('terceros', 'id, nombre')])
+      setLista(c.reverse()); setTerN(Object.fromEntries(t.map((x) => [x.id, x.nombre]))); setError('')
+    } catch (e) { setError(e.message) }
+  }, [])
+  useEffect(() => { cargar() }, [cargar])
+  if (!lista) return <><Aviso>{error}</Aviso>{!error && <Cargando />}</>
+  const palabras = sinTildes(buscar).split(/\s+/).filter(Boolean)
+  const filtrada = lista.filter((c) => (estado === 'todas' || (estado === 'activas' ? ['borrador', 'enviada', 'aprobada'].includes(c.estado) : c.estado === estado))
+    && palabras.every((p) => sinTildes(`${c.numero} ${c.nombre} ${terN[c.tercero_id] || ''} ${c.comercial || ''} ${c.op_numero || ''}`).includes(p)))
+  return (
+    <div className="pagos">
+      <div className="titulo-pagina"><h1>Cotizaciones</h1><button className="btn" onClick={() => ir('/cotizaciones/nueva')}>+ Nueva cotización</button></div>
+      <div className="filtros">
+        <select value={estado} onChange={(e) => setEstado(e.target.value)}>
+          <option value="activas">Activas (borrador, enviada, aprobada)</option>
+          {Object.entries(ESTADOS_COT).map(([k, [t]]) => <option key={k} value={k}>{t}</option>)}
+          <option value="todas">Todas</option>
+        </select>
+        <input className="buscar" placeholder="Buscar número, proyecto, cliente, comercial…" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+      </div>
+      <Aviso>{error}</Aviso>
+      {filtrada.length === 0 ? <div className="vacio">{lista.length ? 'Ninguna cotización coincide.' : 'Aún no hay cotizaciones. Crea la primera con "+ Nueva cotización".'}</div> : (
+        <table className="tabla tabla-click">
+          <thead><tr><th className="num">N.º</th><th>Fecha</th><th>Proyecto</th><th>Cliente</th><th>Comercial</th><th className="num">Total</th><th>Estado</th></tr></thead>
+          <tbody>{filtrada.map((c) => (
+            <tr key={c.id} onClick={() => ir('/cotizaciones/' + c.id)}>
+              <td className="num"><b>{numTxt(c)}</b></td><td className="pequeño">{fechaTxt(c.fecha)}</td><td><b>{c.nombre}</b></td>
+              <td className="pequeño">{terN[c.tercero_id] || ''}</td><td className="pequeño">{c.comercial}</td><td className="num">{pesos(c.total)}</td>
+              <td><Badge tone={ESTADOS_COT[c.estado][1]}>{ESTADOS_COT[c.estado][0]}</Badge>{c.op_numero && <span className="pequeño"> OP {c.op_numero}</span>}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+    </div>
+  )
+}
+
+// =================== Editor ===================
+export function EditorCotizacion({ id, perfil }) {
+  const gestor = ['admin', 'direccion'].includes(perfil.rol)
+  const [cot, setCot] = useState(null)
+  const [base, setBase] = useState(null) // datos de apoyo
+  const [error, setError] = useState(''), [ok, setOk] = useState('')
+  const [guardando, setGuardando] = useState(false)
+  const [sucio, setSucio] = useState(false)
+  const [historial, setHistorial] = useState(false)
+  const [versiones, setVersiones] = useState([])
+
+  const cargar = useCallback(async () => {
+    try {
+      const [terceros, lugares, contactos, materiales, areas, unidades] = await Promise.all([
+        leerTodo('terceros', 'id, nombre, nombre_comercial, documento, dv, tipo_doc, es_cliente, es_proveedor, activo, direccion, municipio, telefono, email'),
+        q(sb.from('lugares').select('id, nombre, direccion, municipio, tercero_id, activo').order('nombre')),
+        leerTodo('tercero_contactos', 'id, tercero_id, nombre, cargo, telefono, email, principal', 'nombre'),
+        leerTodo('inv_materiales', 'id, codigo, nombre, unidad, categoria, precio_ultimo, fecha_precio, es_servicio, activo'),
+        q(sb.from('areas').select('codigo, nombre').order('nombre')),
+        q(sb.from('inv_unidades').select('codigo, nombre')),
+      ])
+      setBase({ terceros, lugares, contactos, materiales, areas, unidades })
+      if (id === 'nueva') {
+        setCot({ estado: 'borrador', fecha: new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10), vigencia_dias: 15, nombre: '', descripcion: '', condiciones: '',
+          contacto: '', tercero_id: null, lugar_id: null, ot_numero: '', items: [], instalacion: null, transporte: 0, diseno: 0, factores: await factoresVigentes(), comercial: perfil.nombre || '' })
+      } else {
+        const c = await q(sb.from('cotizaciones').select('*').eq('id', id).single())
+        setCot(c)
+        setVersiones(await q(sb.from('cotizaciones').select('id, version, estado, total').eq('numero', c.numero).order('version')))
+      }
+      setSucio(false); setError('')
+    } catch (e) { setError(e.message) }
+  }, [id, perfil.nombre])
+  useEffect(() => { cargar() }, [cargar])
+
+  // Aviso al salir con cambios sin guardar
+  const sucioRef = useRef(false); sucioRef.current = sucio
+  useEffect(() => {
+    const f = (e) => { if (sucioRef.current) { e.preventDefault(); e.returnValue = '' } }
+    window.addEventListener('beforeunload', f); return () => window.removeEventListener('beforeunload', f)
+  }, [])
+
+  const calc = useMemo(() => (cot ? calcularCotizacion(cot) : null), [cot])
+  if (!cot || !base) return <><Aviso>{error}</Aviso>{!error && <Cargando />}</>
+
+  const editable = gestor ? !['en_op', 'anulada'].includes(cot.estado) : ['borrador', 'enviada', 'rechazada'].includes(cot.estado)
+  const set = (k, v) => { setCot((c) => ({ ...c, [k]: v })); setSucio(true); setOk('') }
+  const setItems = (fn) => set('items', fn(cot.items || []))
+  const cliente = base.terceros.find((t) => t.id === cot.tercero_id)
+  const sedes = base.lugares.filter((l) => l.tercero_id && l.tercero_id === cot.tercero_id)
+  const contactos = base.contactos.filter((c) => c.tercero_id === cot.tercero_id)
+
+  const filaGuardar = (c, conNumero = false) => {
+    const r = calcularCotizacion(c)
+    const { id: _i, numero, version, creado, creado_por, actualizado, actualizado_por, aprobada_por, aprobada_en, ...resto } = c
+    return { ...resto, ...(conNumero ? { numero, version } : {}), subtotal: r.completa ? r.subtotal : null, iva: r.completa ? r.iva : null, total: r.completa ? r.total : null }
+  }
+  const guardar = async (cambios = {}) => {
+    setError(''); setOk('')
+    const c = { ...cot, ...cambios }
+    if (!String(c.nombre || '').trim()) return setError('Escribe el nombre del proyecto.'), false
+    setGuardando(true)
+    try {
+      if (!c.id) {
+        const [n] = await q(sb.from('cotizaciones').insert(filaGuardar(c)).select('id, numero'))
+        setSucio(false); setGuardando(false); ir('/cotizaciones/' + n.id); return true
+      }
+      const [n] = await q(sb.from('cotizaciones').update(filaGuardar(c)).eq('id', c.id).select('*'))
+      if (!n) throw new Error('No se pudo guardar: la cotización ya no se puede editar con tu usuario (revisa el estado).')
+      setCot(n); setSucio(false); setOk('Guardado.')
+      setVersiones(await q(sb.from('cotizaciones').select('id, version, estado, total').eq('numero', n.numero).order('version')))
+      setGuardando(false); return true
+    } catch (e) { setError(e.message); setGuardando(false); return false }
+  }
+  const cambiarEstado = async (estado) => {
+    if (estado === 'aprobada' && (!calc.completa || !cot.tercero_id || !cot.items.length)) return setError('Para aprobar, la cotización necesita cliente, al menos un ítem y todos los factores de las áreas que usa.')
+    if (estado === 'anulada' && !window.confirm('¿Anular esta cotización? Queda en el historial y ya no se puede editar.')) return
+    await guardar({ estado })
+  }
+  const copiar = async (comoVersion) => {
+    if (sucio && !(await guardar())) return
+    setError('')
+    try {
+      const { id: _i, numero, version, estado, op_numero, orden_id, creado, creado_por, actualizado, actualizado_por, aprobada_por, aprobada_en, subtotal, iva, total, ...resto } = cot
+      const nueva = { ...resto, estado: 'borrador', fecha: new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10), comercial: comoVersion ? cot.comercial : (perfil.nombre || cot.comercial) }
+      if (comoVersion) {
+        const max = Math.max(...versiones.map((v) => v.version), cot.version)
+        Object.assign(nueva, { numero: cot.numero, version: max + 1 })
+      } else Object.assign(nueva, { nombre: cot.nombre + ' (copia)', factores: await factoresVigentes() })
+      const [n] = await q(sb.from('cotizaciones').insert(filaGuardar(nueva, comoVersion)).select('id'))
+      ir('/cotizaciones/' + n.id)
+    } catch (e) { setError(e.message) }
+  }
+  const actualizarPrecios = () => {
+    const precio = Object.fromEntries(base.materiales.map((m) => [m.id, m.precio_ultimo]))
+    const fix = (mats) => (mats || []).map((m) => (precio[m.material_id] != null ? { ...m, precio: precio[m.material_id] } : m))
+    setCot((c) => ({ ...c, items: c.items.map((it) => ({ ...it, areas: it.areas.map((a) => ({ ...a, materiales: fix(a.materiales) })) })),
+      instalacion: c.instalacion ? { ...c.instalacion, materiales: fix(c.instalacion.materiales) } : c.instalacion }))
+    setSucio(true); setOk('Precios de materiales actualizados con el último precio de compra. Guarda para conservarlos.')
+  }
+  const actualizarFactores = async () => { set('factores', await factoresVigentes()); setOk('Factores actualizados con los de Configuración. Guarda para conservarlos.') }
+
+  const areasItem = base.areas.filter((a) => a.codigo !== AREA_INSTALACION)
+  return (
+    <div className="pagos cot-editor">
+      <div className="titulo-pagina">
+        <h1>{cot.id ? `Cotización ${numTxt(cot)}` : 'Nueva cotización'} {cot.estado && <Badge tone={ESTADOS_COT[cot.estado][1]}>{ESTADOS_COT[cot.estado][0]}</Badge>}</h1>
+        <button className="btn btn-sec" onClick={() => { if (!sucio || window.confirm('Hay cambios sin guardar. ¿Salir de todas formas?')) ir('/cotizaciones') }}>‹ Cotizaciones</button>
+      </div>
+      {versiones.length > 1 && (
+        <div className="segmentado" style={{ marginBottom: 10 }}>{versiones.map((v) => (
+          <button key={v.id} className={v.id === cot.id ? 'sel' : ''} onClick={() => v.id !== cot.id && (!sucio || window.confirm('Hay cambios sin guardar. ¿Cambiar de versión?')) && ir('/cotizaciones/' + v.id)}>
+            v{v.version} · {ESTADOS_COT[v.estado][0]}{v.total ? ' · ' + pesos(v.total) : ''}</button>
+        ))}</div>
+      )}
+      <Aviso>{error}</Aviso><Aviso tipo="ok">{ok}</Aviso>
+      {!editable && <Aviso tipo="info">Esta cotización está {ESTADOS_COT[cot.estado][0].toLowerCase()} y no se puede editar{!gestor && cot.estado === 'aprobada' ? ' (solo el Administrador)' : ''}. Puedes crear una nueva versión o clonarla.</Aviso>}
+
+      <fieldset disabled={!editable} style={{ border: 0, padding: 0, margin: 0 }}>
+        <Encabezado cot={cot} set={set} base={base} cliente={cliente} sedes={sedes} contactos={contactos} />
+        <h2 className="cot-h2">Ítems <span className="tenue pequeño">(horas y materiales por una unidad)</span></h2>
+        {(cot.items || []).map((it, i) => (
+          <Item key={it.id || i} it={it} n={i + 1} calc={calc.items[i]} base={base} areas={areasItem} factores={cot.factores}
+            onChange={(nv) => setItems((xs) => xs.map((x, j) => (j === i ? nv : x)))}
+            onQuitar={() => window.confirm(`¿Quitar el ítem "${it.nombre || i + 1}"?`) && setItems((xs) => xs.filter((_, j) => j !== i))}
+            onDuplicar={() => setItems((xs) => [...xs.slice(0, i + 1), { ...JSON.parse(JSON.stringify(it)), id: uid(), nombre: it.nombre + ' (copia)' }, ...xs.slice(i + 1)])}
+            onMover={(d) => setItems((xs) => { const ys = [...xs]; const k = i + d; if (k < 0 || k >= ys.length) return ys; [ys[i], ys[k]] = [ys[k], ys[i]]; return ys })} />
+        ))}
+        <button type="button" className="btn btn-sec" onClick={() => setItems((xs) => [...xs, { id: uid(), nombre: '', descripcion: '', cantidad: 1, areas: [] }])}>+ Ítem</button>
+
+        <Instalacion inst={cot.instalacion} calc={calc.instalacion} base={base} factores={cot.factores} onChange={(v) => set('instalacion', v)} />
+
+        <h2 className="cot-h2">Proyecto</h2>
+        <div className="form"><div className="fila-form">
+          <label>Transporte<input type="number" min={0} step="any" value={cot.transporte ?? ''} onChange={(e) => set('transporte', e.target.value)} style={{ width: 140 }} /></label>
+          <label>Diseño<input type="number" min={0} step="any" value={cot.diseno ?? ''} onChange={(e) => set('diseno', e.target.value)} style={{ width: 140 }} /></label>
+        </div></div>
+      </fieldset>
+
+      <Totales calc={calc} factores={cot.factores} />
+
+      <div className="cot-acciones">
+        {editable && <button className="btn" onClick={() => guardar()} disabled={guardando}>{guardando ? 'Guardando…' : cot.id ? 'Guardar' : 'Crear cotización'}</button>}
+        {cot.id && <>
+          {editable && cot.estado === 'borrador' && <button className="btn btn-sec" onClick={() => cambiarEstado('enviada')}>Marcar enviada</button>}
+          {gestor && ['borrador', 'enviada', 'rechazada'].includes(cot.estado) && <button className="btn btn-sec" onClick={() => cambiarEstado('aprobada')}>Aprobar</button>}
+          {gestor && cot.estado === 'aprobada' && <button className="btn btn-sec" onClick={() => cambiarEstado('enviada')}>Quitar aprobación</button>}
+          {editable && ['borrador', 'enviada'].includes(cot.estado) && <button className="btn btn-sec" onClick={() => cambiarEstado('rechazada')}>Rechazada por el cliente</button>}
+          {editable && cot.estado !== 'anulada' && <button className="btn btn-sec" onClick={() => cambiarEstado('anulada')}>Anular</button>}
+          <button className="btn btn-sec" onClick={() => copiar(true)}>Nueva versión</button>
+          <button className="btn btn-sec" onClick={() => copiar(false)}>Clonar</button>
+          <button className="btn btn-sec" onClick={() => setHistorial(true)}>Historial</button>
+        </>}
+        {editable && <button className="btn btn-sec" onClick={actualizarPrecios}>Actualizar precios</button>}
+        {editable && <button className="btn btn-sec" onClick={actualizarFactores}>Actualizar factores</button>}
+        <button className="btn btn-sec" disabled={!calc.completa} title={calc.completa ? '' : 'Faltan factores'} onClick={() => abrirInforme('cliente', cot, calc, base)}>Informe al cliente</button>
+        <button className="btn btn-sec" disabled={!calc.completa} title={calc.completa ? '' : 'Faltan factores'} onClick={() => abrirInforme('costeo', cot, calc, base)}>Costeo interno</button>
+      </div>
+      {sucio && <p className="tenue pequeño">Hay cambios sin guardar.</p>}
+      {historial && <Historial cot={cot} onClose={() => setHistorial(false)} />}
+    </div>
+  )
+}
+
+// ---------- Encabezado ----------
+function Encabezado({ cot, set, base, cliente, sedes, contactos }) {
+  const [buscar, setBuscar] = useState('')
+  const pal = sinTildes(buscar).split(/\s+/).filter(Boolean)
+  const lista = pal.length ? base.terceros.filter((t) => t.activo && t.es_cliente && pal.every((p) => sinTildes(`${t.nombre} ${t.nombre_comercial || ''} ${t.documento || ''}`).includes(p))).slice(0, 8) : []
+  return (
+    <div className="form">
+      <div className="fila-form" style={{ alignItems: 'flex-end' }}>
+        <label className="crece">Proyecto<input value={cot.nombre} onChange={(e) => set('nombre', e.target.value)} placeholder="Nombre del proyecto" /></label>
+        <label>Fecha<input type="date" value={cot.fecha} onChange={(e) => set('fecha', e.target.value)} /></label>
+        <label>Vigencia (días)<input type="number" min={1} value={cot.vigencia_dias} onChange={(e) => set('vigencia_dias', e.target.value)} style={{ width: 80 }} /></label>
+        <label>OT de Diseño<input value={cot.ot_numero || ''} onChange={(e) => set('ot_numero', e.target.value)} placeholder="Opcional" style={{ width: 110 }} /></label>
+      </div>
+      <div className="fila-form" style={{ alignItems: 'flex-end' }}>
+        <label className="crece">Cliente
+          {cliente ? <span className="con-unidad"><b>{cliente.nombre}</b> <span className="tenue pequeño">{cliente.documento}</span> <button type="button" className="btn-link" onClick={() => { set('tercero_id', null); set('lugar_id', null) }}>Cambiar</button></span>
+            : <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Escribe para buscar el cliente…" />}
+        </label>
+        {cliente && <label>Sede<select value={cot.lugar_id || ''} onChange={(e) => set('lugar_id', e.target.value || null)}><option value="">—</option>{sedes.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}</select></label>}
+        {cliente && <label>Contacto<input list="cot-contactos" value={cot.contacto || ''} onChange={(e) => set('contacto', e.target.value)} />
+          <datalist id="cot-contactos">{contactos.map((c) => <option key={c.id} value={c.nombre}>{[c.cargo, c.telefono].filter(Boolean).join(' · ')}</option>)}</datalist></label>}
+      </div>
+      {!cliente && lista.length > 0 && <ul className="lista-simple">{lista.map((t) => (
+        <li key={t.id}><button type="button" className="btn-link" onClick={() => {
+          set('tercero_id', t.id); setBuscar('')
+          const p = base.contactos.find((c) => c.tercero_id === t.id && c.principal); if (p && !cot.contacto) set('contacto', p.nombre)
+        }}>{t.nombre}</button> <span className="tenue pequeño">{t.documento}</span></li>
+      ))}</ul>}
+      {!cliente && pal.length > 0 && !lista.length && <p className="tenue pequeño">No se encontró. Créalo en Inventario → Clientes y proveedores.</p>}
+      <label>Descripción del proyecto<textarea rows={2} value={cot.descripcion || ''} onChange={(e) => set('descripcion', e.target.value)} /></label>
+      <label>Condiciones (forma de pago, tiempo de entrega…)<textarea rows={2} value={cot.condiciones || ''} onChange={(e) => set('condiciones', e.target.value)} /></label>
+    </div>
+  )
+}
+
+// ---------- Ítem ----------
+function Item({ it, n, calc, base, areas, factores, onChange, onQuitar, onDuplicar, onMover }) {
+  const [nuevaArea, setNuevaArea] = useState('')
+  const set = (k, v) => onChange({ ...it, [k]: v })
+  const setArea = (i, v) => set('areas', it.areas.map((a, j) => (j === i ? v : a)))
+  const usadas = it.areas.map((a) => a.area)
+  const nombreArea = (c) => (c === AREA_TERCEROS ? 'Terceros (servicio externo)' : base.areas.find((a) => a.codigo === c)?.nombre || c)
+  return (
+    <div className="cot-item">
+      <div className="cot-item-cab">
+        <b className="cot-n">{n}</b>
+        <input className="cot-nombre" value={it.nombre} onChange={(e) => set('nombre', e.target.value)} placeholder="Nombre del ítem" />
+        <label className="pequeño">Cantidad <input type="number" min={0} step="any" value={it.cantidad} onChange={(e) => set('cantidad', e.target.value)} style={{ width: 80 }} /></label>
+        <span className="cot-item-precio">{pesos(calc?.unitario)} c/u · <b>{pesos(calc?.total)}</b></span>
+        <span className="cot-item-btns">
+          <button type="button" className="btn-mini" title="Subir" onClick={() => onMover(-1)}>↑</button>
+          <button type="button" className="btn-mini" title="Bajar" onClick={() => onMover(1)}>↓</button>
+          <button type="button" className="btn-link" onClick={onDuplicar}>Duplicar</button>
+          <button type="button" className="btn-link" onClick={onQuitar}>Quitar</button>
+        </span>
+      </div>
+      <textarea rows={2} className="cot-desc" value={it.descripcion || ''} onChange={(e) => set('descripcion', e.target.value)} placeholder="Descripción para el cliente (medidas, materiales, acabados…)" />
+      {it.areas.map((a, i) => (
+        <Area key={a.area} a={a} titulo={nombreArea(a.area)} parte={calc?.partes[i]} base={base} factores={factores}
+          onChange={(v) => setArea(i, v)} onQuitar={() => set('areas', it.areas.filter((_, j) => j !== i))} />
+      ))}
+      <div className="cot-agregar-area">
+        <select value={nuevaArea} onChange={(e) => setNuevaArea(e.target.value)}>
+          <option value="">+ Agregar área…</option>
+          {areas.filter((a) => !usadas.includes(a.codigo)).map((a) => <option key={a.codigo} value={a.codigo}>{nombreArea(a.codigo)}</option>)}
+        </select>
+        {nuevaArea && <button type="button" className="btn btn-sm" onClick={() => { set('areas', [...it.areas, { area: nuevaArea, horas: '', materiales: [], terceros: [] }]); setNuevaArea('') }}>Agregar</button>}
+      </div>
+    </div>
+  )
+}
+
+function Area({ a, titulo, parte, base, factores, onChange, onQuitar }) {
+  const ter = a.area === AREA_TERCEROS
+  const set = (k, v) => onChange({ ...a, [k]: v })
+  const f = factores?.areas?.[a.area] || {}
+  return (
+    <div className="cot-area">
+      <div className="cot-area-cab">
+        <b>{titulo}</b>
+        {!ter && <label className="pequeño">Horas por unidad <input type="number" min={0} step="any" value={a.horas} onChange={(e) => set('horas', e.target.value)} style={{ width: 70 }} /></label>}
+        {parte && <span className="tenue pequeño">
+          {!ter && <>MO {pesos(parte.manoObra)} · </>}{ter ? 'Servicios' : 'Material'} {pesos(ter ? parte.terceros : parte.material)} · costo {pesos(parte.costo)} · <b>venta {pesos(parte.venta)}</b>
+        </span>}
+        {parte?.faltan.length > 0 && <Badge tone="bad">Faltan factores: {parte.faltan.join(', ')}</Badge>}
+        <button type="button" className="btn-link pequeño" onClick={onQuitar}>Quitar área</button>
+      </div>
+      {!ter && <Materiales mats={a.materiales || []} base={base} onChange={(v) => set('materiales', v)} />}
+      {ter && <Terceros lista={a.terceros || []} base={base} onChange={(v) => set('terceros', v)} />}
+      {!ter && f.valor_hora != null && <p className="tenue pequeño" style={{ margin: '2px 0 0' }}>Factores: hora {pesos(f.valor_hora)} · CIF {f.factor_indirecto} % · desperdicio {f.desperdicio} % · rentabilidad {f.rentabilidad} %</p>}
+    </div>
+  )
+}
+
+function Materiales({ mats, base, onChange }) {
+  const [t, setT] = useState('')
+  const uni = Object.fromEntries(base.unidades.map((u) => [u.codigo, u.nombre]))
+  const pal = sinTildes(t).split(/\s+/).filter(Boolean)
+  const lista = pal.length ? base.materiales.filter((m) => m.activo && !mats.some((x) => x.material_id === m.id) && pal.every((p) => sinTildes(`${m.codigo} ${m.nombre}`).includes(p))).slice(0, 10) : []
+  const agregar = (m) => { onChange([...mats, { material_id: m.id, codigo: m.codigo, nombre: m.nombre, unidad: m.unidad, cantidad: '', precio: m.precio_ultimo ?? '' }]); setT('') }
+  const setM = (i, k, v) => onChange(mats.map((m, j) => (j === i ? { ...m, [k]: v } : m)))
+  return (
+    <div>
+      {mats.length > 0 && (
+        <table className="tabla tabla-compacta cot-mats">
+          <thead><tr><th>Material</th><th>Unidad</th><th className="num">Cantidad</th><th className="num">Precio sin IVA</th><th className="num">Subtotal</th><th></th></tr></thead>
+          <tbody>{mats.map((m, i) => (
+            <tr key={m.material_id || i}>
+              <td><span className="tenue pequeño">{m.codigo}</span> {m.nombre}</td><td className="pequeño">{uni[m.unidad] || m.unidad}</td>
+              <td className="num"><input type="number" min={0} step="any" value={m.cantidad} onChange={(e) => setM(i, 'cantidad', e.target.value)} style={{ width: 80 }} /></td>
+              <td className="num"><input type="number" min={0} step="any" value={m.precio} onChange={(e) => setM(i, 'precio', e.target.value)} style={{ width: 110 }} /></td>
+              <td className="num">{pesos((Number(m.cantidad) || 0) * (Number(m.precio) || 0))}</td>
+              <td><button type="button" className="btn-link" onClick={() => onChange(mats.filter((_, j) => j !== i))}>Quitar</button></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+      <input className="cot-buscar-mat" value={t} onChange={(e) => setT(e.target.value)} placeholder="+ Material: escribe código o nombre…"
+        onKeyDown={(e) => { if (e.key === 'Enter' && lista[0]) { e.preventDefault(); agregar(lista[0]) } }} />
+      {lista.length > 0 && <ul className="lista-simple">{lista.map((m) => (
+        <li key={m.id}><button type="button" className="btn-link" onClick={() => agregar(m)}>{m.codigo} · {m.nombre}</button> <span className="tenue pequeño">{pesos(m.precio_ultimo)}{m.fecha_precio ? ' · ' + fechaTxt(m.fecha_precio) : ''}</span></li>
+      ))}</ul>}
+    </div>
+  )
+}
+
+function Terceros({ lista, base, onChange }) {
+  const provs = base.terceros.filter((t) => t.es_proveedor && t.activo)
+  const setT = (i, k, v) => onChange(lista.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
+  return (
+    <div>
+      {lista.length > 0 && (
+        <table className="tabla tabla-compacta">
+          <thead><tr><th>Servicio</th><th>Proveedor</th><th className="num">Cantidad</th><th className="num">Valor unit. sin IVA</th><th className="num">Subtotal</th><th></th></tr></thead>
+          <tbody>{lista.map((x, i) => (
+            <tr key={i}>
+              <td><input value={x.descripcion || ''} onChange={(e) => setT(i, 'descripcion', e.target.value)} placeholder="Ej.: corte láser, impresión…" style={{ width: '100%' }} /></td>
+              <td><input list="cot-provs" value={x.proveedor || ''} onChange={(e) => { const p = provs.find((t) => t.nombre === e.target.value); onChange(lista.map((y, j) => (j === i ? { ...y, proveedor: e.target.value, tercero_id: p?.id || null } : y))) }} placeholder="Opcional" /></td>
+              <td className="num"><input type="number" min={0} step="any" value={x.cantidad ?? ''} onChange={(e) => setT(i, 'cantidad', e.target.value)} style={{ width: 80 }} /></td>
+              <td className="num"><input type="number" min={0} step="any" value={x.valor ?? ''} onChange={(e) => setT(i, 'valor', e.target.value)} style={{ width: 120 }} /></td>
+              <td className="num">{pesos((Number(x.cantidad) || 0) * (Number(x.valor) || 0))}</td>
+              <td><button type="button" className="btn-link" onClick={() => onChange(lista.filter((_, j) => j !== i))}>Quitar</button></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+      <datalist id="cot-provs">{provs.map((t) => <option key={t.id} value={t.nombre} />)}</datalist>
+      <button type="button" className="btn btn-sec btn-sm" onClick={() => onChange([...lista, { descripcion: '', proveedor: '', tercero_id: null, cantidad: 1, valor: '' }])}>+ Servicio de tercero</button>
+    </div>
+  )
+}
+
+// ---------- Instalación ----------
+function Instalacion({ inst, calc, base, factores, onChange }) {
+  const v = inst || { incluir: false, lineas: [], materiales: [], dotacion: 0, tercero: 0, alquiler: 0, intervenciones: 0 }
+  const set = (k, x) => onChange({ ...v, [k]: x })
+  const setL = (i, k, x) => set('lineas', v.lineas.map((l, j) => (j === i ? { ...l, [k]: x } : l)))
+  const f = factores?.areas?.[AREA_INSTALACION] || {}
+  return (
+    <div className="cot-item cot-inst">
+      <div className="cot-item-cab">
+        <label className="check"><input type="checkbox" checked={!!v.incluir} onChange={(e) => onChange({ ...v, incluir: e.target.checked, lineas: v.lineas.length ? v.lineas : [{ tipo: 'ordinaria', instaladores: 2, horas: '' }] })} /> <b>Instalación</b></label>
+        {calc && <span className="cot-item-precio">costo {pesos(calc.costo)} · <b>venta {pesos(calc.venta)}</b></span>}
+        {calc?.faltan.length > 0 && <Badge tone="bad">Faltan factores de Instalación: {calc.faltan.join(', ')}</Badge>}
+      </div>
+      {v.incluir && <>
+        <table className="tabla tabla-compacta">
+          <thead><tr><th>Tipo de horario</th><th className="num">Instaladores</th><th className="num">Horas</th><th className="num">Recargo</th><th className="num">Mano de obra</th><th></th></tr></thead>
+          <tbody>{v.lineas.map((l, i) => (
+            <tr key={i}>
+              <td><select value={l.tipo} onChange={(e) => setL(i, 'tipo', e.target.value)}>{TIPOS_RECARGO.map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select></td>
+              <td className="num"><input type="number" min={0} step="1" value={l.instaladores} onChange={(e) => setL(i, 'instaladores', e.target.value)} style={{ width: 70 }} /></td>
+              <td className="num"><input type="number" min={0} step="any" value={l.horas} onChange={(e) => setL(i, 'horas', e.target.value)} style={{ width: 70 }} /></td>
+              <td className="num">{calc?.lineas[i] ? '×' + cant(calc.lineas[i].recargo) : ''}</td>
+              <td className="num">{pesos(calc?.lineas[i]?.manoObra)}</td>
+              <td><button type="button" className="btn-link" onClick={() => set('lineas', v.lineas.filter((_, j) => j !== i))}>Quitar</button></td>
+            </tr>
+          ))}</tbody>
+        </table>
+        <button type="button" className="btn btn-sec btn-sm" onClick={() => set('lineas', [...v.lineas, { tipo: 'HED', instaladores: 2, horas: '' }])}>+ Horario</button>
+        <h4 style={{ margin: '10px 0 4px' }}>Materiales de instalación</h4>
+        <Materiales mats={v.materiales || []} base={base} onChange={(x) => set('materiales', x)} />
+        <div className="form"><div className="fila-form">
+          <label>Dotación<input type="number" min={0} step="any" value={v.dotacion ?? ''} onChange={(e) => set('dotacion', e.target.value)} style={{ width: 120 }} /></label>
+          <label>Tercero<input type="number" min={0} step="any" value={v.tercero ?? ''} onChange={(e) => set('tercero', e.target.value)} style={{ width: 120 }} /></label>
+          <label>Alquiler de equipo<input type="number" min={0} step="any" value={v.alquiler ?? ''} onChange={(e) => set('alquiler', e.target.value)} style={{ width: 120 }} /></label>
+          <label title={`Cada intervención adicional suma ${factores?.pct_intervencion ?? 15} % al valor de la instalación`}>Intervenciones adicionales<input type="number" min={0} step="1" value={v.intervenciones ?? 0} onChange={(e) => set('intervenciones', e.target.value)} style={{ width: 70 }} /></label>
+        </div></div>
+        {f.valor_hora != null && <p className="tenue pequeño">Hora de Instalación {pesos(f.valor_hora)} · CIF {f.factor_indirecto} % · desperdicio {f.desperdicio} % · rentabilidad {f.rentabilidad} % · +{factores?.pct_intervencion ?? 15} % por intervención adicional</p>}
+      </>}
+    </div>
+  )
+}
+
+// ---------- Totales ----------
+function Totales({ calc, factores }) {
+  const faltan = Object.entries(calc.faltan)
+  return (
+    <div className="cot-totales">
+      {faltan.length > 0 && <Aviso>No se puede calcular el total: faltan factores en Configuración → Inventario y cotización → Factores para cotizar ({faltan.map(([a, f]) => `${a}: ${f.join(', ')}`).join(' · ')}). Después de llenarlos usa "Actualizar factores".</Aviso>}
+      <table className="tabla tabla-compacta" style={{ maxWidth: 460, marginLeft: 'auto' }}>
+        <tbody>
+          <tr><td>Ítems</td><td className="num">{pesos(calc.totalItems)}</td></tr>
+          {calc.instalacion && <tr><td>Instalación</td><td className="num">{pesos(calc.instalacion.venta)}</td></tr>}
+          {calc.transporte > 0 && <tr><td>Transporte</td><td className="num">{pesos(calc.transporte)}</td></tr>}
+          {calc.diseno > 0 && <tr><td>Diseño</td><td className="num">{pesos(calc.diseno)}</td></tr>}
+          <tr><td><b>Subtotal</b></td><td className="num"><b>{pesos(calc.subtotal)}</b></td></tr>
+          <tr><td>IVA {calc.ivaPct} %</td><td className="num">{pesos(calc.iva)}</td></tr>
+          <tr className="cot-total"><td><b>Total</b></td><td className="num"><b>{pesos(calc.total)}</b></td></tr>
+          <tr><td className="tenue pequeño">Costo · margen</td><td className="num tenue pequeño">{pesos(calc.costo)} · {pesos(calc.margen)}{calc.subtotal - calc.transporte - calc.diseno > 0 ? ` (${Math.round(calc.margen / (calc.subtotal - calc.transporte - calc.diseno) * 100)} %)` : ''}</td></tr>
+        </tbody>
+      </table>
+      {factores?.tomados && <p className="tenue pequeño der">Factores tomados el {new Date(factores.tomados).toLocaleDateString('es-CO')}.</p>}
+    </div>
+  )
+}
+
+// ---------- Historial ----------
+function Historial({ cot, onClose }) {
+  const [h, setH] = useState(null)
+  const [nombres, setNombres] = useState({})
+  const [error, setError] = useState('')
+  useEffect(() => {
+    Promise.all([
+      q(sb.from('cot_historial').select('id, fecha, usuario, datos').eq('cotizacion_id', cot.id).order('fecha', { ascending: false }).limit(200)),
+      q(sb.from('perfiles').select('user_id, nombre')),
+    ]).then(([x, p]) => { setH(x); setNombres(Object.fromEntries(p.map((y) => [y.user_id, y.nombre]))) }).catch((e) => setError(e.message))
+  }, [cot.id])
+  return (
+    <Modal titulo={`Historial de la cotización ${numTxt(cot)}`} onClose={onClose} ancho={760}>
+      <Aviso>{error}</Aviso>
+      {!h ? !error && <Cargando /> : h.length === 0 ? <p className="tenue">Aún no hay cambios guardados.</p> : (
+        <table className="tabla tabla-compacta">
+          <thead><tr><th>Cambiado</th><th>Por</th><th>Así estaba</th><th className="num">Total</th><th className="num">Ítems</th></tr></thead>
+          <tbody>{h.map((x) => (
+            <tr key={x.id}><td className="pequeño">{new Date(x.fecha).toLocaleString('es-CO')}</td><td className="pequeño">{nombres[x.usuario] || ''}</td>
+              <td><Badge tone={ESTADOS_COT[x.datos.estado]?.[1]}>{ESTADOS_COT[x.datos.estado]?.[0]}</Badge> <span className="pequeño">{x.datos.nombre}</span></td>
+              <td className="num">{pesos(x.datos.total)}</td><td className="num">{(x.datos.items || []).length}</td></tr>
+          ))}</tbody>
+        </table>
+      )}
+      <p className="tenue pequeño">Cada vez que se guarda queda registrado cómo estaba antes.</p>
+    </Modal>
+  )
+}
+
+// parte pública para pruebas
+export { calcularParte }

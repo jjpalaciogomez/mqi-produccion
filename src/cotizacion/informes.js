@@ -1,0 +1,116 @@
+// ----- Informes de la cotización: al cliente (precio por ítem) y costeo interno -----
+// Se abren en una ventana nueva lista para imprimir o guardar como PDF.
+import { AREA_TERCEROS, TIPOS_RECARGO } from './calculo.js'
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]))
+const br = (s) => esc(s).replace(/\n/g, '<br>')
+const pesos = (v) => '$' + Math.round(Number(v) || 0).toLocaleString('es-CO')
+const cant = (v) => (Number(v) || 0).toLocaleString('es-CO', { maximumFractionDigits: 3 })
+const fechaLarga = (f) => (f ? new Date(f + 'T12:00:00').toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' }) : '')
+const masDias = (f, n) => { const d = new Date(f + 'T12:00:00'); d.setDate(d.getDate() + (Number(n) || 0)); return d.toISOString().slice(0, 10) }
+
+const ESTILO = `
+  *{box-sizing:border-box} body{font-family:Inter,Segoe UI,Arial,sans-serif;color:#1d2433;margin:0;padding:28px 34px;font-size:12.5px;line-height:1.45}
+  .cab{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #1d2433;padding-bottom:14px;margin-bottom:18px}
+  .cab img{height:58px} .cab .doc{text-align:right} .cab .doc h1{margin:0;font-size:22px;letter-spacing:.5px} .cab .doc .n{font-size:15px;font-weight:700;color:#c0392b}
+  .datos{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px;margin-bottom:16px} .datos b{display:inline-block;min-width:78px;color:#5b6475;font-weight:600}
+  h2{font-size:14px;margin:20px 0 6px;border-bottom:1px solid #d5d9e0;padding-bottom:3px} h3{font-size:12.5px;margin:12px 0 4px}
+  table{width:100%;border-collapse:collapse;margin:4px 0 8px} th{background:#f1f3f6;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.3px;color:#5b6475}
+  th,td{padding:6px 8px;border-bottom:1px solid #e3e6eb;vertical-align:top} .num{text-align:right;white-space:nowrap}
+  .desc{color:#5b6475;font-size:11.5px;margin-top:2px} .tot{width:320px;margin-left:auto} .tot td{border:0;padding:3px 8px} .tot .g td{font-size:15px;font-weight:700;border-top:2px solid #1d2433;padding-top:6px}
+  .pie{margin-top:26px;color:#5b6475;font-size:11.5px} .firma{margin-top:40px} .muted{color:#8a92a1} .bad{color:#b42318}
+  .chip{display:inline-block;padding:1px 7px;border-radius:9px;background:#f1f3f6;font-size:11px;margin-right:4px}
+  @media print{body{padding:10mm 12mm} .noprint{display:none} h2{break-after:avoid} tr{break-inside:avoid}}
+  .noprint{position:fixed;bottom:14px;right:14px} .noprint button{padding:7px 14px;font-size:13px;cursor:pointer}`
+
+function encabezado(cot, base, titulo) {
+  const t = base.terceros.find((x) => x.id === cot.tercero_id)
+  const sede = base.lugares.find((l) => l.id === cot.lugar_id)
+  const num = `${cot.numero}${cot.version > 1 ? ' v' + cot.version : ''}`
+  return `
+  <div class="cab"><img src="${new URL('./logo-mqi.png', location.href).href}" alt="MQI">
+    <div class="doc"><h1>${esc(titulo)}</h1><div class="n">N.º ${esc(num)}</div><div>${fechaLarga(cot.fecha)}</div></div></div>
+  <div class="datos">
+    <div><b>Cliente</b> ${esc(t?.nombre || '')}</div><div>${t?.documento ? `<b>${esc(t.tipo_doc === 'Otro' ? 'Documento' : t.tipo_doc || 'NIT')}</b> ${esc(t.documento)}${t.dv ? '-' + esc(t.dv) : ''}` : ''}</div>
+    <div><b>Contacto</b> ${esc(cot.contacto || '')}</div><div><b>Teléfono</b> ${esc(t?.telefono || '')}</div>
+    <div><b>Sede</b> ${esc(sede ? `${sede.nombre}${sede.direccion ? ' · ' + sede.direccion : ''}${sede.municipio ? ', ' + sede.municipio : ''}` : (t?.direccion || ''))}</div><div><b>Correo</b> ${esc(t?.email || '')}</div>
+    <div><b>Proyecto</b> <strong>${esc(cot.nombre)}</strong></div><div><b>Vigencia</b> hasta el ${fechaLarga(masDias(cot.fecha, cot.vigencia_dias))}</div>
+  </div>
+  ${cot.descripcion ? `<p>${br(cot.descripcion)}</p>` : ''}`
+}
+
+function totales(calc) {
+  return `<table class="tot">
+    <tr><td>Ítems</td><td class="num">${pesos(calc.totalItems)}</td></tr>
+    ${calc.instalacion ? `<tr><td>Instalación</td><td class="num">${pesos(calc.instalacion.venta)}</td></tr>` : ''}
+    ${calc.transporte ? `<tr><td>Transporte</td><td class="num">${pesos(calc.transporte)}</td></tr>` : ''}
+    ${calc.diseno ? `<tr><td>Diseño</td><td class="num">${pesos(calc.diseno)}</td></tr>` : ''}
+    <tr><td><strong>Subtotal</strong></td><td class="num"><strong>${pesos(calc.subtotal)}</strong></td></tr>
+    <tr><td>IVA ${calc.ivaPct} %</td><td class="num">${pesos(calc.iva)}</td></tr>
+    <tr class="g"><td>Total</td><td class="num">${pesos(calc.total)}</td></tr></table>`
+}
+
+export function htmlCliente(cot, calc, base) {
+  const filas = (cot.items || []).map((it, i) => `<tr><td>${i + 1}</td><td><strong>${esc(it.nombre)}</strong>${it.descripcion ? `<div class="desc">${br(it.descripcion)}</div>` : ''}</td>
+    <td class="num">${cant(it.cantidad)}</td><td class="num">${pesos(calc.items[i].unitario)}</td><td class="num">${pesos(calc.items[i].total)}</td></tr>`).join('')
+  return `${encabezado(cot, base, 'COTIZACIÓN')}
+  <table><thead><tr><th style="width:30px">#</th><th>Descripción</th><th class="num">Cantidad</th><th class="num">Valor unitario</th><th class="num">Valor total</th></tr></thead><tbody>${filas}</tbody></table>
+  ${totales(calc)}
+  ${cot.condiciones ? `<h2>Condiciones</h2><p>${br(cot.condiciones)}</p>` : ''}
+  <div class="pie">Valores en pesos colombianos. El IVA se liquida sobre el subtotal.</div>
+  <div class="firma">${esc(cot.comercial || '')}<br><span class="muted">Más Que Impresos S.A.S.</span></div>`
+}
+
+export function htmlCosteo(cot, calc, base) {
+  const nombreArea = (c) => (c === AREA_TERCEROS ? 'Terceros' : base.areas.find((a) => a.codigo === c)?.nombre || c)
+  const f = cot.factores?.areas || {}
+  const items = (cot.items || []).map((it, i) => {
+    const ci = calc.items[i]
+    const partes = it.areas.map((a, j) => {
+      const p = ci.partes[j], fa = f[a.area] || {}
+      const mats = a.area === AREA_TERCEROS
+        ? (a.terceros || []).map((t) => `<tr><td>${esc(t.descripcion)}${t.proveedor ? ` <span class="muted">· ${esc(t.proveedor)}</span>` : ''}</td><td class="num">${cant(t.cantidad)}</td><td class="num">${pesos(t.valor)}</td><td class="num">${pesos((Number(t.cantidad) || 0) * (Number(t.valor) || 0))}</td></tr>`).join('')
+        : (a.materiales || []).map((m) => `<tr><td><span class="muted">${esc(m.codigo)}</span> ${esc(m.nombre)}</td><td class="num">${cant(m.cantidad)}</td><td class="num">${pesos(m.precio)}</td><td class="num">${pesos((Number(m.cantidad) || 0) * (Number(m.precio) || 0))}</td></tr>`).join('')
+      return `<h3>${esc(nombreArea(a.area))} <span class="chip">desperdicio ${fa.desperdicio ?? '—'} %</span>${a.area !== AREA_TERCEROS ? `<span class="chip">hora ${pesos(fa.valor_hora)}</span><span class="chip">CIF ${fa.factor_indirecto ?? '—'} %</span>` : ''}<span class="chip">rentabilidad ${fa.rentabilidad ?? '—'} %</span></h3>
+        ${mats ? `<table><thead><tr><th>${a.area === AREA_TERCEROS ? 'Servicio' : 'Material'}</th><th class="num">Cantidad</th><th class="num">Precio</th><th class="num">Subtotal</th></tr></thead><tbody>${mats}</tbody></table>` : ''}
+        <table><tbody>
+          ${a.area !== AREA_TERCEROS ? `<tr><td>Mano de obra: ${cant(p.horas)} h × ${pesos(fa.valor_hora)} = ${pesos(p.manoObra)} · con CIF</td><td class="num">${pesos(p.manoObraConCif)}</td></tr>` : ''}
+          <tr><td>${a.area === AREA_TERCEROS ? 'Servicios' : 'Materiales'} ${pesos(p.material + p.terceros)} · con desperdicio</td><td class="num">${pesos(p.materialConDesperdicio)}</td></tr>
+          <tr><td><strong>Costo</strong> · venta ÷ (1 − ${fa.rentabilidad ?? 0} %)</td><td class="num"><strong>${pesos(p.costo)}</strong> → ${pesos(p.venta)}</td></tr>
+        </tbody></table>`
+    }).join('')
+    return `<h2>${i + 1}. ${esc(it.nombre)} <span class="muted">× ${cant(it.cantidad)} · costo unit. ${pesos(ci.costoUnitario)} · venta unit. ${pesos(ci.unitario)} · total ${pesos(ci.total)}</span></h2>${partes}`
+  }).join('')
+  const ins = calc.instalacion
+  const fi = f.INSTALACION || {}
+  const inst = ins ? `<h2>Instalación <span class="muted">costo ${pesos(ins.costo)} · venta ${pesos(ins.venta)}</span></h2>
+    <table><thead><tr><th>Horario</th><th class="num">Instaladores</th><th class="num">Horas</th><th class="num">Recargo</th><th class="num">Mano de obra</th></tr></thead><tbody>
+    ${ins.lineas.map((l) => `<tr><td>${esc(TIPOS_RECARGO.find((t) => t[0] === l.tipo)?.[1] || l.tipo)}</td><td class="num">${cant(l.instaladores)}</td><td class="num">${cant(l.horas)}</td><td class="num">×${cant(l.recargo)}</td><td class="num">${pesos(l.manoObra)}</td></tr>`).join('')}</tbody></table>
+    <table><tbody>
+      <tr><td>Mano de obra ${pesos(ins.manoObra)} × (1 + CIF ${fi.factor_indirecto ?? 0} %) + materiales ${pesos(ins.material)} × (1 + ${fi.desperdicio ?? 0} %) + dotación, tercero y alquiler ${pesos(ins.otros)}</td><td class="num">${pesos(ins.base)}</td></tr>
+      <tr><td>Intervenciones adicionales: ${cant(cot.instalacion?.intervenciones)} × ${cot.factores?.pct_intervencion ?? 15} %</td><td class="num">×${cant(ins.factorIntervencion)}</td></tr>
+      <tr><td><strong>Costo</strong> · venta ÷ (1 − ${fi.rentabilidad ?? 0} %)</td><td class="num"><strong>${pesos(ins.costo)}</strong> → ${pesos(ins.venta)}</td></tr></tbody></table>` : ''
+  const base_ = calc.subtotal - calc.transporte - calc.diseno
+  const horas = Object.entries(calc.horasArea).map(([a, h]) => `<tr><td>${esc(nombreArea(a))}</td><td class="num">${cant(h)} h</td></tr>`).join('')
+  return `${encabezado(cot, base, 'COSTEO INTERNO')}
+  <p class="bad"><strong>Documento interno — no enviar al cliente.</strong> Factores tomados el ${cot.factores?.tomados ? new Date(cot.factores.tomados).toLocaleDateString('es-CO') : '—'}.</p>
+  ${items}${inst}
+  <h2>Resumen</h2>
+  <table class="tot" style="width:420px"><tbody>
+    <tr><td>Costo total (ítems + instalación)</td><td class="num">${pesos(calc.costo)}</td></tr>
+    <tr><td>Venta (sin transporte ni diseño)</td><td class="num">${pesos(base_)}</td></tr>
+    <tr><td><strong>Margen</strong></td><td class="num"><strong>${pesos(calc.margen)}${base_ > 0 ? ` (${Math.round(calc.margen / base_ * 100)} %)` : ''}</strong></td></tr>
+    <tr><td>Transporte · Diseño</td><td class="num">${pesos(calc.transporte)} · ${pesos(calc.diseno)}</td></tr>
+    <tr class="g"><td>Total con IVA</td><td class="num">${pesos(calc.total)}</td></tr></tbody></table>
+  ${horas ? `<h2>Horas presupuestadas por área (para la OP)</h2><table style="width:340px"><tbody>${horas}</tbody></table>` : ''}`
+}
+
+export function abrirInforme(tipo, cot, calc, base) {
+  const titulo = `${tipo === 'cliente' ? 'Cotización' : 'Costeo'} ${cot.numero}${cot.version > 1 ? ' v' + cot.version : ''} - ${cot.nombre}`
+  const cuerpo = tipo === 'cliente' ? htmlCliente(cot, calc, base) : htmlCosteo(cot, calc, base)
+  const w = window.open('', '_blank')
+  if (!w) { alert('El navegador bloqueó la ventana. Permite las ventanas emergentes para este sitio.'); return }
+  w.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>${ESTILO}</style></head><body>
+    <div class="noprint"><button onclick="window.print()">Imprimir / Guardar PDF</button></div>${cuerpo}</body></html>`)
+  w.document.close()
+}
