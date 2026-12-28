@@ -21,19 +21,22 @@ const ESTILO = `
   .pie{margin-top:26px;color:#5b6475;font-size:11.5px} .firma{margin-top:40px} .muted{color:#8a92a1} .bad{color:#b42318}
   .chip{display:inline-block;padding:1px 7px;border-radius:9px;background:#f1f3f6;font-size:11px;margin-right:4px}
   @media print{body{padding:10mm 12mm} .noprint{display:none} h2{break-after:avoid} tr{break-inside:avoid}}
+  .condiciones{margin-top:18px;font-size:12px} .c-tit{font-weight:700;text-align:center;margin:8px 0 3px} .c-esp{height:4px}
+  .c-par{display:grid;grid-template-columns:200px 1fr} .c-par span:first-child{font-weight:600}
+  .banco{background:#3ee8f0;font-weight:700;padding:3px 6px;margin-top:14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .empresa{text-align:center;margin-top:8px;font-size:12px;line-height:1.7}
   .noprint{position:fixed;bottom:14px;right:14px} .noprint button{padding:7px 14px;font-size:13px;cursor:pointer}`
 
 function encabezado(cot, base, titulo) {
   const t = base.terceros.find((x) => x.id === cot.tercero_id)
-  const sede = base.lugares.find((l) => l.id === cot.lugar_id)
-  const num = `${cot.numero}${cot.version > 1 ? ' v' + cot.version : ''}`
+  const num = cot.numero ? `${cot.numero}${cot.version > 1 ? ' v' + cot.version : ''}` : '(sin guardar)'
   return `
   <div class="cab"><img src="${new URL('./logo-mqi.png', location.href).href}" alt="MQI">
     <div class="doc"><h1>${esc(titulo)}</h1><div class="n">N.º ${esc(num)}</div><div>${fechaLarga(cot.fecha)}</div></div></div>
   <div class="datos">
     <div><b>Cliente</b> ${esc(t?.nombre || '')}</div><div>${t?.documento ? `<b>${esc(t.tipo_doc === 'Otro' ? 'Documento' : t.tipo_doc || 'NIT')}</b> ${esc(t.documento)}${t.dv ? '-' + esc(t.dv) : ''}` : ''}</div>
-    <div><b>Contacto</b> ${esc(cot.contacto || '')}</div><div><b>Teléfono</b> ${esc(t?.telefono || '')}</div>
-    <div><b>Sede</b> ${esc(sede ? `${sede.nombre}${sede.direccion ? ' · ' + sede.direccion : ''}${sede.municipio ? ', ' + sede.municipio : ''}` : (t?.direccion || ''))}</div><div><b>Correo</b> ${esc(t?.email || '')}</div>
+    <div><b>Dirección</b> ${esc([t?.direccion, t?.municipio].filter(Boolean).join(', '))}</div><div><b>Teléfono</b> ${esc(t?.telefono || '')}</div>
+    <div><b>Correo</b> ${esc(t?.email || '')}</div><div></div>
     <div><b>Proyecto</b> <strong>${esc(cot.nombre)}</strong></div><div><b>Vigencia</b> hasta el ${fechaLarga(masDias(cot.fecha, cot.vigencia_dias))}</div>
   </div>
   ${cot.descripcion ? `<p>${br(cot.descripcion)}</p>` : ''}`
@@ -50,15 +53,30 @@ function totales(calc) {
     <tr class="g"><td>Total</td><td class="num">${pesos(calc.total)}</td></tr></table>`
 }
 
+// Condiciones: una línea en MAYÚSCULAS es un título; "Etiqueta: valor" va en dos columnas
+function condiciones(texto) {
+  if (!String(texto || '').trim()) return ''
+  const filas = String(texto).split('\n').map((l) => {
+    const t = l.trim()
+    if (!t) return '<div class="c-esp"></div>'
+    if (t.length > 3 && t === t.toUpperCase() && /[A-ZÁÉÍÓÚÑ]/.test(t)) return `<div class="c-tit">${esc(t)}</div>`
+    const m = t.match(/^([^:]{3,40}):\s*(.+)$/)
+    if (m && !t.startsWith('-')) return `<div class="c-par"><span>${esc(m[1])}:</span><span>${esc(m[2])}</span></div>`
+    return `<div>${esc(t)}</div>`
+  }).join('')
+  return `<div class="condiciones">${filas}</div>`
+}
+
 export function htmlCliente(cot, calc, base) {
   const filas = (cot.items || []).map((it, i) => `<tr><td>${i + 1}</td><td><strong>${esc(it.nombre)}</strong>${it.descripcion ? `<div class="desc">${br(it.descripcion)}</div>` : ''}</td>
     <td class="num">${cant(it.cantidad)}</td><td class="num">${pesos(calc.items[i].unitario)}</td><td class="num">${pesos(calc.items[i].total)}</td></tr>`).join('')
   return `${encabezado(cot, base, 'COTIZACIÓN')}
   <table><thead><tr><th style="width:30px">#</th><th>Descripción</th><th class="num">Cantidad</th><th class="num">Valor unitario</th><th class="num">Valor total</th></tr></thead><tbody>${filas}</tbody></table>
   ${totales(calc)}
-  ${cot.condiciones ? `<h2>Condiciones</h2><p>${br(cot.condiciones)}</p>` : ''}
-  <div class="pie">Valores en pesos colombianos. El IVA se liquida sobre el subtotal.</div>
-  <div class="firma">${esc(cot.comercial || '')}<br><span class="muted">Más Que Impresos S.A.S.</span></div>`
+  ${condiciones(cot.condiciones)}
+  <div class="firma">${esc(cot.comercial || '')}<br><span class="muted">Más Que Impresos S.A.S.</span></div>
+  <div class="banco">BANCOLOMBIA CTE 625-964665-88 MÁS QUE IMPRESOS S.A.S</div>
+  <div class="empresa">MÁS QUE IMPRESOS S.A.S<br>Nit: 900,561,743-5<br>Cra 52 # 25 - 248 - Av. Guayabal Medellín, Antioquia</div>`
 }
 
 export function htmlCosteo(cot, calc, base) {

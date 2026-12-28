@@ -97,3 +97,6 @@ select 'ok' as r;
 
 -- Nombre del comercial que cotiza (va en el informe al cliente)
 alter table public.cotizaciones add column if not exists comercial text;
+
+-- Vigencia predeterminada: 30 días
+alter table public.cotizaciones alter column vigencia_dias set default 30;

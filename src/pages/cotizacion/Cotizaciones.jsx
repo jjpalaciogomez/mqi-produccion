@@ -14,6 +14,21 @@ const fechaTxt = (f) => (f ? new Date(f + 'T12:00:00').toLocaleDateString('es-CO
 const uid = () => Math.random().toString(36).slice(2, 10)
 const ir = (r) => { window.location.hash = r }
 
+// Condiciones que trae cada cotización nueva (se pueden cambiar en cada una)
+export const CONDICIONES_BASE = `Forma de pago: 50% anticipo - 50 % contra entrega.
+Tiempo de entrega (día hábil): A convenir
+
+T&C RESPONSABILIDAD DEL CLIENTE Y CAMBIOS EN EL PROYECTO
+- Si al momento de aprobar el trabajo las características cambian, el precio varía de acuerdo al caso.
+- Se cotiza con materiales y elementos estándar de mercado, si se requiere un material especial o específico se debe de informar para tener en cuenta en la cotización inicial.
+- Los elementos decorativos en el render, no hacen parte de la producción, solo son ilustrativos.
+- Una vez aprobado el render y aceptada esta cotización, se estipula como el aval de producción, se procederá el inicio del proyecto si en medio del proceso surgen cambios estos serán recotizados.
+
+GARANTÍA Y RECOMENDACIONES
+Nos comprometemos a garantizar la calidad del trabajo realizado y de los materiales utilizados en el proyecto según las especificaciones acordadas.
+A demás de nuestro compromiso con la calidad durante la ejecución del proyecto, ofrecemos un periodo de asesoramiento.
+Nos encontramos disponibles para responder sus preguntas, resolver las inquietudes y brindar una orientación sobre el manejo, mantenimiento y cuidado de los elementos instalados.`
+
 export const ESTADOS_COT = {
   borrador: ['Borrador', 'muted'], enviada: ['Enviada', 'info'], aprobada: ['Aprobada', 'ok'],
   rechazada: ['Rechazada', 'warn'], en_op: ['En OP', 'ok'], anulada: ['Anulada', 'bad'],
@@ -99,7 +114,7 @@ export function EditorCotizacion({ id, perfil }) {
       ])
       setBase({ terceros, lugares, contactos, materiales, areas, unidades })
       if (id === 'nueva') {
-        setCot({ estado: 'borrador', fecha: new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10), vigencia_dias: 15, nombre: '', descripcion: '', condiciones: '',
+        setCot({ estado: 'borrador', fecha: new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10), vigencia_dias: 30, nombre: '', descripcion: '', condiciones: CONDICIONES_BASE,
           contacto: '', tercero_id: null, lugar_id: null, ot_numero: '', items: [], instalacion: null, transporte: 0, diseno: 0, factores: await factoresVigentes(), comercial: perfil.nombre || '' })
       } else {
         const c = await q(sb.from('cotizaciones').select('*').eq('id', id).single())
@@ -198,7 +213,7 @@ export function EditorCotizacion({ id, perfil }) {
         {/* ---------- Izquierda: datos del proyecto, valores, totales y acciones ---------- */}
         <aside className="cot-izq">
           <fieldset disabled={!editable} style={{ border: 0, padding: 0, margin: 0 }}>
-            <Encabezado cot={cot} set={set} base={base} cliente={cliente} sedes={sedes} contactos={contactos} />
+            <Encabezado cot={cot} set={set} base={base} cliente={cliente} />
             <div className="form cot-valores">
               <label>Diseño<input type="number" min={0} step="any" value={cot.diseno ?? ''} onChange={(e) => set('diseno', e.target.value)} /></label>
               <label>Transporte<input type="number" min={0} step="any" value={cot.transporte ?? ''} onChange={(e) => set('transporte', e.target.value)} /></label>
@@ -257,7 +272,7 @@ export function EditorCotizacion({ id, perfil }) {
 }
 
 // ---------- Encabezado ----------
-function Encabezado({ cot, set, base, cliente, sedes, contactos }) {
+function Encabezado({ cot, set, base, cliente }) {
   const [buscar, setBuscar] = useState('')
   const pal = sinTildes(buscar).split(/\s+/).filter(Boolean)
   const lista = pal.length ? base.terceros.filter((t) => t.activo && t.es_cliente && pal.every((p) => sinTildes(`${t.nombre} ${t.nombre_comercial || ''} ${t.documento || ''}`).includes(p))).slice(0, 8) : []
@@ -268,29 +283,23 @@ function Encabezado({ cot, set, base, cliente, sedes, contactos }) {
         <label>Versión<input value={cot.version ?? 1} disabled /></label>
       </div>
       <label>Cliente
-        {cliente ? <span className="cot-cliente"><b>{cliente.nombre}</b> <span className="tenue pequeño">{cliente.documento}</span> <button type="button" className="btn-link" onClick={() => { set('tercero_id', null); set('lugar_id', null) }}>Cambiar</button></span>
+        {cliente ? <span className="cot-cliente"><b>{cliente.nombre}</b> <span className="tenue pequeño">{cliente.documento}</span> <button type="button" className="btn-link" onClick={() => set('tercero_id', null)}>Cambiar</button></span>
           : <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Escribe para buscar el cliente…" />}
       </label>
       {!cliente && lista.length > 0 && <ul className="lista-simple">{lista.map((t) => (
         <li key={t.id}><button type="button" className="btn-link" onClick={() => {
           set('tercero_id', t.id); setBuscar('')
-          const p = base.contactos.find((c) => c.tercero_id === t.id && c.principal); if (p && !cot.contacto) set('contacto', p.nombre)
         }}>{t.nombre}</button> <span className="tenue pequeño">{t.documento}</span></li>
       ))}</ul>}
       {!cliente && pal.length > 0 && !lista.length && <p className="tenue pequeño">No se encontró. Créalo en Inventario → Clientes y proveedores.</p>}
-      {cliente && <div className="cot-num">
-        <label>Sede<select value={cot.lugar_id || ''} onChange={(e) => set('lugar_id', e.target.value || null)}><option value="">—</option>{sedes.map((s) => <option key={s.id} value={s.id}>{s.nombre}</option>)}</select></label>
-        <label>Contacto<input list="cot-contactos" value={cot.contacto || ''} onChange={(e) => set('contacto', e.target.value)} />
-          <datalist id="cot-contactos">{contactos.map((c) => <option key={c.id} value={c.nombre}>{[c.cargo, c.telefono].filter(Boolean).join(' · ')}</option>)}</datalist></label>
-      </div>}
       <label>Nombre del proyecto<input value={cot.nombre} onChange={(e) => set('nombre', e.target.value)} placeholder="Nombre del proyecto" /></label>
-      <label>OT de Diseño<input value={cot.ot_numero || ''} onChange={(e) => set('ot_numero', e.target.value)} placeholder="Opcional" /></label>
       <label>Descripción<textarea rows={3} value={cot.descripcion || ''} onChange={(e) => set('descripcion', e.target.value)} /></label>
       <div className="cot-num">
         <label>Fecha de cotización<input type="date" value={cot.fecha} onChange={(e) => set('fecha', e.target.value)} /></label>
         <label>Vigencia (días)<input type="number" min={1} value={cot.vigencia_dias} onChange={(e) => set('vigencia_dias', e.target.value)} /></label>
       </div>
-      <label>Condiciones (forma de pago, entrega…)<textarea rows={2} value={cot.condiciones || ''} onChange={(e) => set('condiciones', e.target.value)} /></label>
+      <label>Condiciones<textarea rows={8} value={cot.condiciones || ''} onChange={(e) => set('condiciones', e.target.value)} />
+        <button type="button" className="btn-link pequeño" style={{ alignSelf: 'flex-start' }} onClick={() => set('condiciones', CONDICIONES_BASE)}>Restaurar condiciones predeterminadas</button></label>
     </div>
   )
 }
