@@ -300,8 +300,9 @@ export function getDescansosNocturnos(jornadas, festivos) {
     return {
       ID_Empleado: j.empleado_id, Nombre: j.nombre, Area: j.area || '', Fecha: j.fecha, Dia: DIAS_SEMANA[dow], Tipo: j.estado === ESTADO_DEBE_TODO ? 'debe' : 'descanso',
       Laboral: dow !== 0 && dow !== 6 && !festivos.includes(j.fecha),
-      // El descanso cuenta en la semana del turno nocturno (el día anterior); "Lo debe todo", en la suya
-      SemanaInicio: viernesDeSemana(j.estado === ESTADO_DEBE_TODO ? j.fecha : fechaISOMasDias(j.fecha, -1)),
+      // El descanso cuenta en la semana del turno nocturno (el día anterior).
+      // "Lo debe todo" se descuenta desde la semana SIGUIENTE: las extras de su propia semana pueden estar ya pagadas
+      SemanaInicio: j.estado === ESTADO_DEBE_TODO ? fechaISOMasDias(viernesDeSemana(j.fecha), 7) : viernesDeSemana(fechaISOMasDias(j.fecha, -1)),
     }
   })
 }
