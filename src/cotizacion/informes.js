@@ -12,8 +12,8 @@ const masDias = (f, n) => { const d = new Date(f + 'T12:00:00'); d.setDate(d.get
 
 const ESTILO = `
   *{box-sizing:border-box} body{font-family:Inter,Segoe UI,Arial,sans-serif;color:#1d2433;margin:0;padding:28px 34px;font-size:12.5px;line-height:1.45}
-  .cab{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #1d2433;padding-bottom:14px;margin-bottom:18px}
-  .cab img{height:58px} .cab .doc{text-align:right} .cab .doc h1{margin:0;font-size:22px;letter-spacing:.5px} .cab .doc .n{font-size:15px;font-weight:700;color:#c0392b}
+  .cab{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #1d2433;padding-bottom:14px;margin-bottom:18px}
+  .cab img{height:58px;filter:invert(1)} .cab .doc{text-align:right} .cab .doc h1{margin:0;font-size:22px;letter-spacing:.5px} .cab .doc .n{font-size:15px;font-weight:700;color:#c0392b}
   .datos{display:grid;grid-template-columns:1fr 1fr;gap:4px 24px;margin-bottom:16px} .datos b{display:inline-block;min-width:78px;color:#5b6475;font-weight:600}
   h2{font-size:14px;margin:20px 0 6px;border-bottom:1px solid #d5d9e0;padding-bottom:3px} h3{font-size:12.5px;margin:12px 0 4px}
   table{width:100%;border-collapse:collapse;margin:4px 0 8px} th{background:#f1f3f6;text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.3px;color:#5b6475}
@@ -22,11 +22,47 @@ const ESTILO = `
   .pie{margin-top:26px;color:#5b6475;font-size:11.5px} .firma{margin-top:40px} .muted{color:#8a92a1} .bad{color:#b42318}
   .chip{display:inline-block;padding:1px 7px;border-radius:9px;background:#f1f3f6;font-size:11px;margin-right:4px}
   @media print{body{padding:10mm 12mm} .noprint{display:none} h2{break-after:avoid} tr{break-inside:avoid}}
+  .noprint{position:fixed;bottom:14px;right:14px;zoom:1} .noprint button{padding:7px 14px;font-size:13px;cursor:pointer}
+  th,.banco,.cab{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+
+  /* ---- Informe al cliente: compacto y siempre en UNA hoja carta (se reduce solo si no cabe) ---- */
+  @page{size:letter;margin:9mm 10mm}
+  .cliente body,body.cliente{padding:0;font-size:10.5px;line-height:1.35}
+  body.cliente .hoja{width:195.9mm;margin:0 auto;overflow:hidden} body.cliente .ajuste{width:195.9mm}
+  @media screen{html.cl{background:#e9ecf0} body.cliente{padding:14px 0} body.cliente .hoja{background:#fff;padding:9mm 10mm;width:215.9mm;height:279.4mm;box-shadow:0 2px 10px rgba(0,0,0,.18)}}
+  body.cliente .cab{padding-bottom:8px;margin-bottom:10px;border-bottom-width:2px} body.cliente .cab img{height:44px}
+  body.cliente .cab .doc h1{font-size:16px} body.cliente .cab .doc .n{font-size:12px}
+  body.cliente .datos{gap:1px 18px;margin-bottom:8px} body.cliente .datos b{min-width:62px}
+  body.cliente table{margin:2px 0 4px} body.cliente th{font-size:9px;padding:4px 6px} body.cliente td{padding:4px 6px}
+  body.cliente .desc{font-size:9.5px;margin-top:1px}
+  body.cliente .tot{width:250px;margin-left:auto} body.cliente .tot td{padding:1px 6px} body.cliente .tot .g td{font-size:12.5px;padding-top:4px}
+  body.cliente .condiciones{margin-top:8px;font-size:9.5px;line-height:1.3} body.cliente .c-tit{margin:5px 0 1px;font-size:9.5px} body.cliente .c-esp{height:2px}
+  body.cliente .c-par{grid-template-columns:150px 1fr}
+  body.cliente .firma{margin-top:14px;font-size:10px}
+  body.cliente .pie-mqi{margin-top:8px;font-size:9px;text-align:center;color:#3b4252} body.cliente .pie-mqi .banco{margin:0 0 4px;font-size:9.5px;text-align:left}
   .condiciones{margin-top:18px;font-size:12px} .c-tit{font-weight:700;text-align:center;margin:8px 0 3px} .c-esp{height:4px}
   .c-par{display:grid;grid-template-columns:200px 1fr} .c-par span:first-child{font-weight:600}
-  .banco{background:#3ee8f0;font-weight:700;padding:3px 6px;margin-top:14px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-  .empresa{text-align:center;margin-top:8px;font-size:12px;line-height:1.7}
-  .noprint{position:fixed;bottom:14px;right:14px} .noprint button{padding:7px 14px;font-size:13px;cursor:pointer}`
+  .banco{background:#1d2433;color:#fff;font-weight:700;padding:3px 6px;margin-top:14px}
+  .empresa{text-align:center;margin-top:8px;font-size:12px;line-height:1.7}`
+
+// Ajusta el informe al cliente a una sola hoja carta: si no cabe, lo reduce (y lo ensancha en la misma proporción para que siga ocupando todo el ancho)
+const AJUSTAR = `<script>
+(function(){
+  var MM = 96 / 25.4, ALTO = (279.4 - 18 - 7) * MM, ANCHO = 195.9 * MM
+  function ajustar(){
+    var a = document.querySelector('.ajuste'); if (!a) return
+    var z = 1
+    for (var i = 0; i < 8; i++) {
+      a.style.zoom = 1; a.style.width = ANCHO / z + 'px'
+      var nz = Math.min(1, ALTO / a.scrollHeight)
+      if (Math.abs(nz - z) < 0.005) { z = Math.min(z, nz); break }
+      z = nz
+    }
+    a.style.width = ANCHO / z + 'px'; a.style.zoom = z
+  }
+  if (document.readyState === 'complete') ajustar(); else window.addEventListener('load', ajustar)
+})()
+<\/script>`
 
 function encabezado(cot, base, titulo) {
   const t = base.terceros.find((x) => x.id === cot.tercero_id)
@@ -75,9 +111,11 @@ export function htmlCliente(cot, calc, base) {
   <table><thead><tr><th style="width:30px">#</th><th>Descripción</th><th class="num">Cantidad</th><th class="num">Valor unitario</th><th class="num">Valor total</th></tr></thead><tbody>${filas}</tbody></table>
   ${totales(calc)}
   ${condiciones(cot.condiciones)}
-  <div class="firma">${esc(cot.comercial || '')}<br><span class="muted">Más Que Impresos S.A.S.</span></div>
-  ${(cot.factores?.informe?.banco ?? BANCO_BASE) ? `<div class="banco">${esc(cot.factores?.informe?.banco ?? BANCO_BASE)}</div>` : ''}
-  <div class="empresa">${br(cot.factores?.informe?.empresa ?? EMPRESA_BASE)}</div>`
+  ${cot.comercial ? `<div class="firma">${esc(cot.comercial)}<br><span class="muted">Más Que Impresos S.A.S.</span></div>` : ''}
+  <div class="pie-mqi">
+    ${(cot.factores?.informe?.banco ?? BANCO_BASE) ? `<div class="banco">${esc(cot.factores?.informe?.banco ?? BANCO_BASE)}</div>` : ''}
+    ${String(cot.factores?.informe?.empresa ?? EMPRESA_BASE).split('\n').map((l) => l.trim()).filter(Boolean).map(esc).join(' · ')}
+  </div>`
 }
 
 export function htmlCosteo(cot, calc, base) {
@@ -129,7 +167,8 @@ export function abrirInforme(tipo, cot, calc, base) {
   const cuerpo = tipo === 'cliente' ? htmlCliente(cot, calc, base) : htmlCosteo(cot, calc, base)
   const w = window.open('', '_blank')
   if (!w) { alert('El navegador bloqueó la ventana. Permite las ventanas emergentes para este sitio.'); return }
-  w.document.write(`<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>${ESTILO}</style></head><body>
-    <div class="noprint"><button onclick="window.print()">Imprimir / Guardar PDF</button></div>${cuerpo}</body></html>`)
+  const cl = tipo === 'cliente'
+  w.document.write(`<!DOCTYPE html><html lang="es"${cl ? ' class="cl"' : ''}><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>${ESTILO}</style></head><body${cl ? ' class="cliente"' : ''}>
+    <div class="noprint"><button onclick="window.print()">Imprimir / Guardar PDF</button></div>${cl ? `<div class="hoja"><div class="ajuste">${cuerpo}</div></div>${AJUSTAR}` : cuerpo}</body></html>`)
   w.document.close()
 }
