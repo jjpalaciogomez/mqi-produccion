@@ -20,7 +20,7 @@ import { MODULOS } from './nomina/datos.js'
 import Diseno, { menuDiseno, VISTAS_DISENO } from './pages/diseno/Diseno.jsx'
 import Inventario, { menuInventario, VISTAS_INVENTARIO } from './pages/inventario/Inventario.jsx'
 import InventarioCotizacion, { pestanasInvCot } from './pages/config/InventarioCotizacion.jsx'
-import { CotizacionesAnteriores, VE_COTIZACIONES } from './pages/cotizacion/Anteriores.jsx'
+import { VE_COTIZACIONES } from './pages/cotizacion/Anteriores.jsx'
 import { ListaCotizaciones, EditorCotizacion } from './pages/cotizacion/Cotizaciones.jsx'
 
 function useRuta() {
@@ -223,7 +223,7 @@ function Shell({ perfil, prueba }) {
   const vistasInv = menuInventario(perfil.rol)
   const NOMBRE_INV = Object.fromEntries(VISTAS_INVENTARIO)
   const itemsInv = vistasInv.map((v) => ['/inventario/' + v, NOMBRE_INV[v]])
-  const itemsCot = VE_COTIZACIONES.includes(perfil.rol) ? [['/cotizaciones', 'Cotizaciones'], ['/cotizaciones/anteriores', 'Cotizaciones anteriores']] : []
+  const itemsCot = VE_COTIZACIONES.includes(perfil.rol) ? [['/cotizaciones', 'Cotizaciones']] : []
   const itemsProd = soloPagos || soloDiseno || almacenista || perfil.rol === 'logistica' ? [] : [
     ['/', 'Tablero de planta'], ['/programacion', 'Programación'],
     ...(gestor ? [['/horas', 'Horas del personal'], ['/indicadores', 'Indicadores']] : []),
@@ -240,7 +240,7 @@ function Shell({ perfil, prueba }) {
   const mi = ruta.match(/^\/inventario(?:\/(\w+))?/)
   const mic = ruta.match(/^\/config\/inventario(?:\/(\w+))?/)
   const mcot = ruta.match(/^\/cotizaciones(?:\/([\w-]+))?/)
-  if (mcot && itemsCot.length) pagina = mcot[1] === 'anteriores' ? <CotizacionesAnteriores /> : mcot[1] ? <EditorCotizacion key={mcot[1]} id={mcot[1]} perfil={perfil} /> : <ListaCotizaciones perfil={perfil} />
+  if (mcot && itemsCot.length) pagina = mcot[1] && mcot[1] !== 'anteriores' ? <EditorCotizacion key={mcot[1]} id={mcot[1]} perfil={perfil} /> : <ListaCotizaciones perfil={perfil} />
   else if (mic && pestanasInvCot(perfil.rol).length) pagina = <InventarioCotizacion key={mic[1] || ''} perfil={perfil} tab={mic[1]} />
   else if (mi && vistasInv.length) {
     const v = mi[1] && vistasInv.includes(mi[1]) ? mi[1] : vistasInv[0]

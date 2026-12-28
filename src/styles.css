@@ -931,7 +931,8 @@ fieldset:disabled .tabla-jornada input, fieldset:disabled .tabla-jornada select 
 @media (max-width: 900px) { .dos-col { grid-template-columns: 1fr; } }
 
 /* ----- Cotización ----- */
-.cot-editor .titulo-pagina h1 { display: flex; align-items: center; gap: 10px; }
+.cot-editor .titulo-pagina { margin-bottom: 10px; }
+.cot-editor .titulo-pagina h1 { display: flex; align-items: center; gap: 10px; font-size: 21px; margin: 0; }
 .cot-h2 { font-size: 16px; margin: 18px 0 8px; }
 .cot-item { border: 1px solid var(--borde, #e3e3e3); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; background: var(--fondo-tarjeta, #fff); }
 .cot-item-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
@@ -951,17 +952,28 @@ fieldset:disabled .tabla-jornada input, fieldset:disabled .tabla-jornada select 
 .titulo-pagina { gap: 10px; }
 /* Cotización: proyecto a la izquierda, ítems a la derecha (como el programa anterior) */
 .cot-layout { display: grid; grid-template-columns: minmax(300px, 360px) 1fr; gap: 16px; align-items: start; }
-.cot-izq { position: sticky; top: 8px; max-height: calc(100vh - 16px); overflow-y: auto; background: var(--fondo-tarjeta, #fff); border: 1px solid var(--borde, #e3e3e3); border-radius: 10px; padding: 12px; }
-.cot-izq .form label { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.cot-izq { position: sticky; top: 64px; max-height: calc(100vh - 72px); overflow-y: auto; background: var(--fondo-tarjeta, #fff); border: 1px solid var(--borde, #e3e3e3); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+/* Panel izquierdo compacto: debe caber completo sin desplazarse */
+.cot-izq .form { gap: 5px; }
+.cot-izq .form label { display: flex; flex-direction: column; gap: 1px; margin: 0; font-size: 12px; }
+.cot-izq .cot-valores { margin-top: 6px; }
+.cot-izq input, .cot-izq select, .cot-izq textarea { padding-top: 4px; padding-bottom: 4px; font-size: 13px; }
+.cot-izq textarea { resize: vertical; }
+.cot-izq .cot-totales { margin-top: 4px; }
+.cot-izq .cot-totales td { padding-top: 2px; padding-bottom: 2px; }
+.cot-izq .cot-total td { font-size: 15px; }
+.cot-izq .cot-estado { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; font-size: 12px; }
+.cot-izq .cot-estado select { flex: 1; }
 .cot-izq input, .cot-izq select, .cot-izq textarea { width: 100%; }
 .cot-num { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.cot-cliente { display: block; padding: 4px 0; }
-.cot-valores { border-top: 1px solid var(--borde, #e3e3e3); padding-top: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
-.cot-valores label:last-child { grid-column: 1 / -1; }
-.cot-valor-calc { display: flex; align-items: center; gap: 8px; min-height: 32px; font-weight: 600; }
+.cot-cliente { display: block; padding: 2px 0; font-size: 13px; }
+.cot-valores { border-top: 1px solid var(--borde, #e3e3e3); padding-top: 6px; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0 6px; }
+.cot-valor-calc { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: 28px; font-weight: 600; font-size: 13px; }
 .cot-izq .cot-totales table { max-width: none !important; margin-left: 0 !important; }
-.cot-izq .cot-acciones { flex-direction: column; align-items: stretch; }
-.cot-izq .cot-acciones .btn { width: 100%; }
+.cot-izq .cot-acciones { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; margin: 8px 0 0; padding: 0; }
+.cot-izq .cot-acciones .c2 { grid-column: span 2; } .cot-izq .cot-acciones .c3 { grid-column: span 3; } .cot-izq .cot-acciones .c6 { grid-column: span 6; }
+.cot-izq .cot-acciones .btn { width: 100%; padding: 4px 6px; font-size: 12.5px; }
+.cot-izq .cot-acciones .cot-guardar { grid-column: span 6; padding: 6px; font-size: 14px; }
 .cot-der { min-width: 0; }
 .cot-pestanas { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 .cot-pestanas button { border: 1px solid var(--borde, #d5d9e0); background: var(--fondo-tarjeta, #fff); border-radius: 8px; padding: 6px 10px; cursor: pointer; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
@@ -969,3 +981,6 @@ fieldset:disabled .tabla-jornada input, fieldset:disabled .tabla-jornada select 
 .cot-pestana-mas { border-style: dashed !important; }
 .cot-pestana-inst { margin-left: auto; }
 @media (max-width: 1000px) { .cot-layout { grid-template-columns: 1fr; } .cot-izq { position: static; max-height: none; } }
+/* Cotización de solo consulta (programa anterior, en OP, anulada…): sin controles de edición */
+.cot-der fieldset:disabled :is(.cot-item-btns, .cot-buscar-mat, .cot-agregar-area, .cot-area-cab > .btn-link, td > .btn-link, .btn-sm, .lista-simple) { display: none; }
+.cot-der fieldset:disabled :is(input, textarea, select) { background: transparent; color: inherit; opacity: 1; }

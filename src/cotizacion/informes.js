@@ -86,7 +86,7 @@ export function htmlCosteo(cot, calc, base) {
   const items = (cot.items || []).map((it, i) => {
     const ci = calc.items[i]
     const partes = it.areas.map((a, j) => {
-      const p = ci.partes[j], fa = f[a.area] || {}
+      const p = ci.partes[j], fa = a.factores || f[a.area] || {}
       const mats = a.area === AREA_TERCEROS
         ? (a.terceros || []).map((t) => `<tr><td>${esc(t.descripcion)}${t.proveedor ? ` <span class="muted">· ${esc(t.proveedor)}</span>` : ''}</td><td class="num">${cant(t.cantidad)}</td><td class="num">${pesos(t.valor)}</td><td class="num">${pesos((Number(t.cantidad) || 0) * (Number(t.valor) || 0))}</td></tr>`).join('')
         : (a.materiales || []).map((m) => `<tr><td><span class="muted">${esc(m.codigo)}</span> ${esc(m.nombre)}</td><td class="num">${cant(m.cantidad)}</td><td class="num">${pesos(m.precio)}</td><td class="num">${pesos((Number(m.cantidad) || 0) * (Number(m.precio) || 0))}</td></tr>`).join('')
@@ -102,7 +102,7 @@ export function htmlCosteo(cot, calc, base) {
   }).join('')
   const ins = calc.instalacion
   const fi = f.INSTALACION || {}
-  const inst = ins ? `<h2>Instalación <span class="muted">costo ${pesos(ins.costo)} · venta ${pesos(ins.venta)}</span></h2>
+  const inst = ins?.fijo ? `<h2>Instalación <span class="muted">valor fijo del programa anterior · ${pesos(ins.venta)}</span></h2>` : ins ? `<h2>Instalación <span class="muted">costo ${pesos(ins.costo)} · venta ${pesos(ins.venta)}</span></h2>
     <table><thead><tr><th>Horario</th><th class="num">Instaladores</th><th class="num">Horas</th><th class="num">Recargo</th><th class="num">Mano de obra</th></tr></thead><tbody>
     ${ins.lineas.map((l) => `<tr><td>${esc(TIPOS_RECARGO.find((t) => t[0] === l.tipo)?.[1] || l.tipo)}</td><td class="num">${cant(l.instaladores)}</td><td class="num">${cant(l.horas)}</td><td class="num">×${cant(l.recargo)}</td><td class="num">${pesos(l.manoObra)}</td></tr>`).join('')}</tbody></table>
     <table><tbody>

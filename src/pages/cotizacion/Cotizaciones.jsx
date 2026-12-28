@@ -8,6 +8,7 @@ import { leerTodo, sinTildes } from '../inventario/util.js'
 import { calcularCotizacion, calcularParte, AREA_TERCEROS, AREA_INSTALACION, TIPOS_RECARGO } from '../../cotizacion/calculo.js'
 import { abrirInforme } from '../../cotizacion/informes.js'
 import { CONDICIONES_BASE, BANCO_BASE, EMPRESA_BASE, VIGENCIA_BASE, AREAS_NO_COTIZAN } from '../../cotizacion/textos.js'
+import { DetalleOp } from './Anteriores.jsx'
 
 const pesos = (v) => (v === null || v === undefined || v === '' || isNaN(v) ? '' : '$' + Math.round(Number(v)).toLocaleString('es-CO'))
 const cant = (v) => (v === null || v === undefined || v === '' ? '' : Number(v).toLocaleString('es-CO', { maximumFractionDigits: 3 }))
@@ -21,6 +22,35 @@ export const ESTADOS_COT = {
   rechazada: ['Rechazada', 'warn'], en_op: ['En OP', 'ok'], anulada: ['Anulada', 'bad'],
 }
 const numTxt = (c) => `${c.numero}${c.version > 1 ? ' v' + c.version : ''}`
+const est = (e) => ESTADOS_COT[e] || ['Programa anterior', 'muted']
+
+// ----- Cotizaciones del programa anterior: se abren con el mismo editor, solo para consulta -----
+// Ruta: /cotizaciones/ant-<número>-<versión>  (sin versión: la última)
+const ANT = /^ant-(\d+)(?:-(\d+))?$/
+export const idAnt = (numero, version) => `ant-${numero}${version ? '-' + version : ''}`
+const p100 = (v) => (v === null || v === undefined || v === '' ? 0 : Math.abs(v) > 0 && Math.abs(v) <= 1 ? v * 100 : Number(v))
+// El cliente: el tercero enlazado o el texto que traía (un código numérico suelto no dice nada)
+const clienteTexto = (x) => (x.cliente && !/^\d+$/.test(x.cliente) ? x.cliente : '')
+function desdeAnterior(r, materiales = []) {
+  const porCodigo = Object.fromEntries(materiales.map((m) => [m.codigo, m]))
+  const dias = r.fecha && r.vigencia ? Math.round((new Date(r.vigencia) - new Date(r.fecha)) / 864e5) : null
+  return {
+    anterior: true, id: idAnt(r.numero, r.version || 1), numero: r.numero, version: r.version || 1, estado: r.activo === false ? 'anulada' : 'anterior',
+    fecha: r.fecha, vigencia_dias: dias, nombre: r.nombre || '', descripcion: r.descripcion || '', tercero_id: r.tercero_id, cliente_texto: clienteTexto(r),
+    op_numero: r.op || null, diseno: r.diseno || 0, transporte: r.transporte || 0,
+    instalacion: r.instalacion ? { incluir: true, fijo: Number(r.instalacion), lineas: [], materiales: [] } : null,
+    items: (r.detalle || []).map((e, i) => ({
+      id: 'a' + i, nombre: e.nombre || '', descripcion: e.descripcion || '', cantidad: e.cantidad ?? 1,
+      areas: (e.areas || []).map((a) => ({
+        area: a.area, horas: a.horas ?? 0, terceros: [],
+        // El programa anterior guardaba el CIF como fracción (0,716 = 71,6 %)
+        factores: { valor_hora: a.valor_hora ?? 0, factor_indirecto: Math.round((a.cif || 0) * 10000) / 100, desperdicio: p100(a.desperdicio), rentabilidad: p100(a.rentabilidad) },
+        materiales: (a.materiales || []).map((m) => ({ material_id: porCodigo[m.codigo]?.id || null, codigo: m.codigo, nombre: m.nombre, unidad: porCodigo[m.codigo]?.unidad || '', cantidad: m.cantidad ?? 0, precio: m.precio ?? 0 })),
+      })),
+    })),
+    factores: { areas: {}, iva: 19, pct_intervencion: 15, recargos: {} },
+  }
+}
 
 // Factores vigentes (Configuración → Factores para cotizar + recargos de nómina): foto que se guarda en cada cotización
 // Las condiciones, la vigencia y los datos del pie del informe también salen de Configuración (no se editan en la cotización)
@@ -42,6 +72,9 @@ export function ListaCotizaciones({ perfil }) {
   const [estado, setEstado] = useState('activas')
   const [buscar, setBuscar] = useState('')
   const [terN, setTerN] = useState({})
+  const [conAnt, setConAnt] = useState(true)
+  const [ant, setAnt] = useState(null)
+  const [verTodas, setVerTodas] = useState(false)
   const cargar = useCallback(async () => {
     try {
       const [c, t] = await Promise.all([
@@ -51,10 +84,21 @@ export function ListaCotizaciones({ perfil }) {
     } catch (e) { setError(e.message) }
   }, [])
   useEffect(() => { cargar() }, [cargar])
+  // Las del programa anterior (con su total calculado igual que en el editor)
+  useEffect(() => {
+    if (!conAnt || ant) return
+    leerTodo('cot_anteriores', 'id, numero, version, fecha, vigencia, nombre, cliente, tercero_id, op, activo, diseno, transporte, instalacion, detalle', 'numero', 'version')
+      .then((xs) => setAnt(xs.reverse().map((r) => { const c = desdeAnterior(r); const k = calcularCotizacion(c); delete c.items; return { ...c, total: k.total } })))
+      .catch((e) => setError(e.message))
+  }, [conAnt, ant])
   if (!lista) return <><Aviso>{error}</Aviso>{!error && <Cargando />}</>
   const palabras = sinTildes(buscar).split(/\s+/).filter(Boolean)
-  const filtrada = lista.filter((c) => (estado === 'todas' || (estado === 'activas' ? ['borrador', 'enviada', 'aprobada'].includes(c.estado) : c.estado === estado))
-    && palabras.every((p) => sinTildes(`${c.numero} ${c.nombre} ${terN[c.tercero_id] || ''} ${c.comercial || ''} ${c.op_numero || ''}`).includes(p)))
+  const coincide = (c) => palabras.every((p) => sinTildes(`${c.numero} ${c.nombre} ${terN[c.tercero_id] || c.cliente_texto || ''} ${c.comercial || ''} ${c.op_numero ? 'op ' + c.op_numero : ''}`).includes(p))
+  const filtrada = [
+    ...lista.filter((c) => estado === 'todas' || (estado === 'activas' ? ['borrador', 'enviada', 'aprobada'].includes(c.estado) : c.estado === estado)),
+    ...(conAnt && ant ? ant.filter((c) => ['todas', 'activas', 'anterior'].includes(estado) || c.estado === estado) : []),
+  ].filter(coincide)
+  const MAX = 300
   return (
     <div className="pagos">
       <div className="titulo-pagina"><h1>Cotizaciones</h1><button className="btn" onClick={() => ir('/cotizaciones/nueva')}>+ Nueva cotización</button></div>
@@ -62,23 +106,27 @@ export function ListaCotizaciones({ perfil }) {
         <select value={estado} onChange={(e) => setEstado(e.target.value)}>
           <option value="activas">Activas (borrador, enviada, aprobada)</option>
           {Object.entries(ESTADOS_COT).map(([k, [t]]) => <option key={k} value={k}>{t}</option>)}
+          {conAnt && <option value="anterior">Solo del programa anterior</option>}
           <option value="todas">Todas</option>
         </select>
-        <input className="buscar" placeholder="Buscar número, proyecto, cliente, comercial…" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+        <input className="buscar" placeholder="Buscar número, proyecto, cliente, comercial, OP…" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+        <label className="check"><input type="checkbox" checked={conAnt} onChange={(e) => { setConAnt(e.target.checked); if (!e.target.checked && estado === 'anterior') setEstado('activas') }} /> Ver también las del programa anterior</label>
       </div>
       <Aviso>{error}</Aviso>
-      {filtrada.length === 0 ? <div className="vacio">{lista.length ? 'Ninguna cotización coincide.' : 'Aún no hay cotizaciones. Crea la primera con "+ Nueva cotización".'}</div> : (
+      {conAnt && !ant && !error && <p className="tenue pequeño">Cargando las del programa anterior…</p>}
+      {filtrada.length === 0 ? <div className="vacio">{lista.length || ant?.length ? 'Ninguna cotización coincide.' : 'Aún no hay cotizaciones. Crea la primera con "+ Nueva cotización".'}</div> : <>
         <table className="tabla tabla-click">
           <thead><tr><th className="num">N.º</th><th>Fecha</th><th>Proyecto</th><th>Cliente</th><th>Comercial</th><th className="num">Total</th><th>Estado</th></tr></thead>
-          <tbody>{filtrada.map((c) => (
+          <tbody>{(verTodas ? filtrada : filtrada.slice(0, MAX)).map((c) => (
             <tr key={c.id} onClick={() => ir('/cotizaciones/' + c.id)}>
               <td className="num"><b>{numTxt(c)}</b></td><td className="pequeño">{fechaTxt(c.fecha)}</td><td><b>{c.nombre}</b></td>
-              <td className="pequeño">{terN[c.tercero_id] || ''}</td><td className="pequeño">{c.comercial}</td><td className="num">{pesos(c.total)}</td>
-              <td><Badge tone={ESTADOS_COT[c.estado][1]}>{ESTADOS_COT[c.estado][0]}</Badge>{c.op_numero && <span className="pequeño"> OP {c.op_numero}</span>}</td>
+              <td className="pequeño">{terN[c.tercero_id] || c.cliente_texto || ''}</td><td className="pequeño">{c.comercial}</td><td className="num">{pesos(c.total)}</td>
+              <td><Badge tone={est(c.estado)[1]}>{est(c.estado)[0]}</Badge>{c.op_numero && <span className="pequeño"> OP {c.op_numero}</span>}</td>
             </tr>
           ))}</tbody>
         </table>
-      )}
+        {!verTodas && filtrada.length > MAX && <p className="tenue pequeño">Mostrando {MAX} de {filtrada.length}. Usa el buscador o <button className="btn-link" onClick={() => setVerTodas(true)}>ver todas</button>.</p>}
+      </>}
     </div>
   )
 }
@@ -94,6 +142,8 @@ export function EditorCotizacion({ id, perfil }) {
   const [historial, setHistorial] = useState(false)
   const [versiones, setVersiones] = useState([])
   const [sel, setSel] = useState(0) // ítem abierto a la derecha (número) o 'inst'
+  const [verOp, setVerOp] = useState(null)
+  const mAnt = id.match(ANT)
 
   const cargar = useCallback(async () => {
     try {
@@ -106,7 +156,18 @@ export function EditorCotizacion({ id, perfil }) {
         q(sb.from('inv_unidades').select('codigo, nombre')),
       ])
       setBase({ terceros, lugares, contactos, materiales, areas, unidades })
-      if (id === 'nueva') {
+      if (mAnt) {
+        let c = sb.from('cot_anteriores').select('*').eq('numero', Number(mAnt[1]))
+        if (mAnt[2]) c = c.eq('version', Number(mAnt[2]))
+        const [r] = await q(c.order('version', { ascending: false }).limit(1))
+        if (!r) throw new Error(`No se encontró la cotización ${mAnt[1]} del programa anterior.`)
+        // Condiciones y pie del informe: los de Configuración (el programa anterior no los guardaba en la cotización)
+        const x = separar(await factoresVigentes())
+        const ca = desdeAnterior(r, materiales)
+        setCot({ ...ca, condiciones: x.condiciones, factores: { ...ca.factores, informe: x.factores.informe } })
+        const vs = await q(sb.from('cot_anteriores').select('version, activo').eq('numero', r.numero).order('version'))
+        setVersiones(vs.map((v) => ({ id: idAnt(r.numero, v.version), version: v.version, estado: v.activo === false ? 'anulada' : 'anterior' })))
+      } else if (id === 'nueva') {
         const { factores, condiciones, vigencia } = separar(await factoresVigentes())
         setCot({ estado: 'borrador', fecha: new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10), vigencia_dias: vigencia, nombre: '', descripcion: '', condiciones,
           contacto: '', tercero_id: null, lugar_id: null, ot_numero: '', items: [], instalacion: null, transporte: 0, diseno: 0, factores, comercial: perfil.nombre || '' })
@@ -117,7 +178,7 @@ export function EditorCotizacion({ id, perfil }) {
       }
       setSucio(false); setError('')
     } catch (e) { setError(e.message) }
-  }, [id, perfil.nombre])
+  }, [id, perfil.nombre]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { cargar() }, [cargar])
 
   // Aviso al salir con cambios sin guardar
@@ -130,7 +191,8 @@ export function EditorCotizacion({ id, perfil }) {
   const calc = useMemo(() => (cot ? calcularCotizacion(cot) : null), [cot])
   if (!cot || !base) return <><Aviso>{error}</Aviso>{!error && <Cargando />}</>
 
-  const editable = gestor ? !['en_op', 'anulada'].includes(cot.estado) : ['borrador', 'enviada', 'rechazada'].includes(cot.estado)
+  const anterior = !!cot.anterior
+  const editable = anterior ? false : gestor ? !['en_op', 'anulada'].includes(cot.estado) : ['borrador', 'enviada', 'rechazada'].includes(cot.estado)
   const set = (k, v) => { setCot((c) => ({ ...c, [k]: v })); setSucio(true); setOk('') }
   const setItems = (fn) => set('items', fn(cot.items || []))
   const cliente = base.terceros.find((t) => t.id === cot.tercero_id)
@@ -169,11 +231,17 @@ export function EditorCotizacion({ id, perfil }) {
     setError('')
     try {
       const { id: _i, numero, version, estado, op_numero, orden_id, creado, creado_por, actualizado, actualizado_por, aprobada_por, aprobada_en, subtotal, iva, total, ...resto } = cot
+      if (anterior) {
+        // Del programa anterior: sale con los factores actuales de Configuración; la instalación era un valor fijo y se cotiza de nuevo
+        delete resto.anterior; delete resto.cliente_texto
+        resto.items = resto.items.map(({ id: _x, ...it }) => ({ ...it, id: uid(), areas: it.areas.map(({ factores: _f, ...a }) => a) }))
+        resto.instalacion = null
+      }
       const nueva = { ...resto, estado: 'borrador', fecha: new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10), comercial: comoVersion ? cot.comercial : (perfil.nombre || cot.comercial) }
       if (comoVersion) {
         const max = Math.max(...versiones.map((v) => v.version), cot.version)
         Object.assign(nueva, { numero: cot.numero, version: max + 1 })
-      } else { const x = separar(await factoresVigentes()); Object.assign(nueva, { nombre: cot.nombre + ' (copia)', factores: x.factores, condiciones: x.condiciones }) }
+      } else { const x = separar(await factoresVigentes()); Object.assign(nueva, { nombre: cot.nombre + (anterior ? '' : ' (copia)'), factores: x.factores, condiciones: x.condiciones, ...(anterior ? { vigencia_dias: x.vigencia } : {}) }) }
       const [n] = await q(sb.from('cotizaciones').insert(filaGuardar(nueva, comoVersion)).select('id'))
       ir('/cotizaciones/' + n.id)
     } catch (e) { setError(e.message) }
@@ -187,21 +255,31 @@ export function EditorCotizacion({ id, perfil }) {
   }
   const actualizarFactores = async () => { const x = separar(await factoresVigentes()); setCot((c) => ({ ...c, factores: x.factores, condiciones: x.condiciones })); setSucio(true); setOk('Factores y condiciones actualizados con los de Configuración. Guarda para conservarlos.') }
 
+  // Cambios de estado permitidos (un solo selector en vez de un botón por estado)
+  const transiciones = !cot.id || anterior ? [] : [
+    editable && cot.estado === 'borrador' && ['enviada', 'Marcar enviada'],
+    gestor && ['borrador', 'enviada', 'rechazada'].includes(cot.estado) && ['aprobada', 'Aprobar'],
+    gestor && cot.estado === 'aprobada' && ['enviada', 'Quitar aprobación (vuelve a enviada)'],
+    editable && ['borrador', 'enviada'].includes(cot.estado) && ['rechazada', 'Rechazada por el cliente'],
+    editable && cot.estado !== 'anulada' && ['anulada', 'Anular'],
+  ].filter(Boolean)
   const areasItem = base.areas.filter((a) => a.codigo !== AREA_INSTALACION && !AREAS_NO_COTIZAN.includes(a.codigo))
   return (
     <div className="pagos cot-editor">
       <div className="titulo-pagina">
-        <h1>{cot.id ? `Cotización ${numTxt(cot)}` : 'Nueva cotización'} {cot.estado && <Badge tone={ESTADOS_COT[cot.estado][1]}>{ESTADOS_COT[cot.estado][0]}</Badge>}</h1>
+        <h1>{cot.id ? `Cotización ${numTxt(cot)}` : 'Nueva cotización'} {cot.estado && <Badge tone={est(cot.estado)[1]}>{est(cot.estado)[0]}</Badge>}
+          {cot.op_numero && (anterior ? <button className="btn-link pequeño" onClick={() => setVerOp(cot.op_numero)}>OP {cot.op_numero}</button> : <span className="pequeño">OP {cot.op_numero}</span>)}</h1>
         <button className="btn btn-sec" onClick={() => { if (!sucio || window.confirm('Hay cambios sin guardar. ¿Salir de todas formas?')) ir('/cotizaciones') }}>‹ Cotizaciones</button>
       </div>
       {versiones.length > 1 && (
         <div className="segmentado" style={{ marginBottom: 10 }}>{versiones.map((v) => (
           <button key={v.id} className={v.id === cot.id ? 'sel' : ''} onClick={() => v.id !== cot.id && (!sucio || window.confirm('Hay cambios sin guardar. ¿Cambiar de versión?')) && ir('/cotizaciones/' + v.id)}>
-            v{v.version} · {ESTADOS_COT[v.estado][0]}{v.total ? ' · ' + pesos(v.total) : ''}</button>
+            v{v.version}{anterior ? (v.estado === 'anulada' ? ' · Anulada' : '') : ' · ' + est(v.estado)[0]}{v.total ? ' · ' + pesos(v.total) : ''}</button>
         ))}</div>
       )}
       <Aviso>{error}</Aviso><Aviso tipo="ok">{ok}</Aviso>
-      {!editable && <Aviso tipo="info">Esta cotización está {ESTADOS_COT[cot.estado][0].toLowerCase()} y no se puede editar{!gestor && cot.estado === 'aprobada' ? ' (solo el Administrador)' : ''}. Puedes crear una nueva versión o clonarla.</Aviso>}
+      {anterior && <Aviso tipo="info">Cotización del programa anterior, solo para consulta{cot.estado === 'anulada' ? ' (estaba anulada)' : ''}. Con "Clonar" creas una nueva con los factores actuales de Configuración.</Aviso>}
+      {!editable && !anterior && <Aviso tipo="info">Esta cotización está {ESTADOS_COT[cot.estado][0].toLowerCase()} y no se puede editar{!gestor && cot.estado === 'aprobada' ? ' (solo el Administrador)' : ''}. Puedes crear una nueva versión o clonarla.</Aviso>}
 
       <div className="cot-layout">
         {/* ---------- Izquierda: datos del proyecto, valores, totales y acciones ---------- */}
@@ -211,26 +289,29 @@ export function EditorCotizacion({ id, perfil }) {
             <div className="form cot-valores">
               <label>Diseño<input type="number" min={0} step="any" value={cot.diseno ?? ''} onChange={(e) => set('diseno', e.target.value)} /></label>
               <label>Transporte<input type="number" min={0} step="any" value={cot.transporte ?? ''} onChange={(e) => set('transporte', e.target.value)} /></label>
-              <label>Instalación<span className="cot-valor-calc">{cot.instalacion?.incluir ? pesos(calc.instalacion?.venta) : '—'} <button type="button" className="btn-link pequeño" onClick={() => setSel('inst')}>{cot.instalacion?.incluir ? 'Ver' : 'Agregar'}</button></span></label>
+              <label>Instalación<span className="cot-valor-calc">{cot.instalacion?.incluir ? pesos(calc.instalacion?.venta) : '—'} <button type="button" className="btn-link pequeño" onClick={() => setSel('inst')}>{cot.instalacion?.incluir || !editable ? 'Ver' : 'Agregar'}</button></span></label>
             </div>
           </fieldset>
           <Totales calc={calc} factores={cot.factores} />
+          {transiciones.length > 0 && (
+            <label className="cot-estado pequeño"><span>Estado</span>
+              <select value="" onChange={(e) => e.target.value && cambiarEstado(e.target.value)}>
+                <option value="">{est(cot.estado)[0]} — cambiar a…</option>
+                {transiciones.map(([k, t]) => <option key={k + t} value={k}>{t}</option>)}
+              </select>
+            </label>
+          )}
           <div className="cot-acciones">
-            {editable && <button className="btn" onClick={() => guardar()} disabled={guardando}>{guardando ? 'Guardando…' : cot.id ? 'Guardar' : 'Crear cotización'}</button>}
-            <button className="btn btn-sec" disabled={!calc.completa} title={calc.completa ? '' : 'Faltan factores'} onClick={() => abrirInforme('cliente', cot, calc, base)}>Informe al cliente</button>
-            <button className="btn btn-sec" disabled={!calc.completa} title={calc.completa ? '' : 'Faltan factores'} onClick={() => abrirInforme('costeo', cot, calc, base)}>Costeo interno</button>
+            {editable && <button className="btn btn-sm cot-guardar" onClick={() => guardar()} disabled={guardando}>{guardando ? 'Guardando…' : cot.id ? 'Guardar' : 'Crear cotización'}</button>}
+            <button className="btn btn-sec btn-sm c3" disabled={!calc.completa} title={calc.completa ? '' : 'Faltan factores'} onClick={() => abrirInforme('cliente', cot, calc, base)}>Informe al cliente</button>
+            <button className="btn btn-sec btn-sm c3" disabled={!calc.completa} title={calc.completa ? '' : 'Faltan factores'} onClick={() => abrirInforme('costeo', cot, calc, base)}>Costeo interno</button>
             {cot.id && <>
-              {editable && cot.estado === 'borrador' && <button className="btn btn-sec" onClick={() => cambiarEstado('enviada')}>Marcar enviada</button>}
-              {gestor && ['borrador', 'enviada', 'rechazada'].includes(cot.estado) && <button className="btn btn-sec" onClick={() => cambiarEstado('aprobada')}>Aprobar</button>}
-              {gestor && cot.estado === 'aprobada' && <button className="btn btn-sec" onClick={() => cambiarEstado('enviada')}>Quitar aprobación</button>}
-              {editable && ['borrador', 'enviada'].includes(cot.estado) && <button className="btn btn-sec" onClick={() => cambiarEstado('rechazada')}>Rechazada por el cliente</button>}
-              <button className="btn btn-sec" onClick={() => copiar(true)}>Nueva versión</button>
-              <button className="btn btn-sec" onClick={() => copiar(false)}>Clonar</button>
-              <button className="btn btn-sec" onClick={() => setHistorial(true)}>Historial</button>
-              {editable && cot.estado !== 'anulada' && <button className="btn btn-sec" onClick={() => cambiarEstado('anulada')}>Anular</button>}
+              {!anterior && <button className="btn btn-sec btn-sm c2" onClick={() => copiar(true)}>Nueva versión</button>}
+              <button className={'btn btn-sec btn-sm ' + (anterior ? 'c6' : 'c2')} onClick={() => copiar(false)} title={anterior ? 'Crea una cotización nueva con estos ítems y los factores actuales' : ''}>Clonar</button>
+              {!anterior && <button className="btn btn-sec btn-sm c2" onClick={() => setHistorial(true)}>Historial</button>}
             </>}
-            {editable && <button className="btn btn-sec" onClick={actualizarPrecios}>Actualizar precios</button>}
-            {editable && <button className="btn btn-sec" onClick={actualizarFactores}>Actualizar factores</button>}
+            {editable && <button className="btn btn-sec btn-sm c3" onClick={actualizarPrecios} title="Toma el último precio de compra de cada material">Actualizar precios</button>}
+            {editable && <button className="btn btn-sec btn-sm c3" onClick={actualizarFactores} title="Toma los factores y condiciones de Configuración">Actualizar factores</button>}
           </div>
           {sucio && <p className="tenue pequeño">Hay cambios sin guardar.</p>}
         </aside>
@@ -261,6 +342,7 @@ export function EditorCotizacion({ id, perfil }) {
         </section>
       </div>
       {historial && <Historial cot={cot} onClose={() => setHistorial(false)} />}
+      {verOp && <DetalleOp numero={verOp} terN={Object.fromEntries(base.terceros.map((t) => [t.id, t.nombre]))} onClose={() => setVerOp(null)} />}
     </div>
   )
 }
@@ -272,12 +354,9 @@ function Encabezado({ cot, set, base, cliente }) {
   const lista = pal.length ? base.terceros.filter((t) => t.activo && t.es_cliente && pal.every((p) => sinTildes(`${t.nombre} ${t.nombre_comercial || ''} ${t.documento || ''}`).includes(p))).slice(0, 8) : []
   return (
     <div className="form cot-enc">
-      <div className="cot-num">
-        <label>Número<input value={cot.numero ?? 'Nueva'} disabled /></label>
-        <label>Versión<input value={cot.version ?? 1} disabled /></label>
-      </div>
       <label>Cliente
-        {cliente ? <span className="cot-cliente"><b>{cliente.nombre}</b> <span className="tenue pequeño">{cliente.documento}</span> <button type="button" className="btn-link" onClick={() => set('tercero_id', null)}>Cambiar</button></span>
+        {cliente ? <span className="cot-cliente"><b>{cliente.nombre}</b> <span className="tenue pequeño">{cliente.documento}</span> {!cot.anterior && <button type="button" className="btn-link" onClick={() => set('tercero_id', null)}>Cambiar</button>}</span>
+          : cot.anterior ? <span className="cot-cliente">{cot.cliente_texto || '—'}</span>
           : <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Escribe para buscar el cliente…" />}
       </label>
       {!cliente && lista.length > 0 && <ul className="lista-simple">{lista.map((t) => (
@@ -285,14 +364,13 @@ function Encabezado({ cot, set, base, cliente }) {
           set('tercero_id', t.id); setBuscar('')
         }}>{t.nombre}</button> <span className="tenue pequeño">{t.documento}</span></li>
       ))}</ul>}
-      {!cliente && pal.length > 0 && !lista.length && <p className="tenue pequeño">No se encontró. Créalo en Inventario → Clientes y proveedores.</p>}
+      {!cliente && !cot.anterior && pal.length > 0 && !lista.length && <p className="tenue pequeño">No se encontró. Créalo en Inventario → Clientes y proveedores.</p>}
       <label>Nombre del proyecto<input value={cot.nombre} onChange={(e) => set('nombre', e.target.value)} placeholder="Nombre del proyecto" /></label>
-      <label>Descripción<textarea rows={3} value={cot.descripcion || ''} onChange={(e) => set('descripcion', e.target.value)} /></label>
+      <label>Descripción<textarea rows={2} value={cot.descripcion || ''} onChange={(e) => set('descripcion', e.target.value)} /></label>
       <div className="cot-num">
         <label>Fecha de cotización<input type="date" value={cot.fecha} onChange={(e) => set('fecha', e.target.value)} /></label>
-        <label>Vigencia (días)<input type="number" min={1} value={cot.vigencia_dias} onChange={(e) => set('vigencia_dias', e.target.value)} /></label>
+        <label title="Las condiciones, la forma de pago y el pie del informe se toman de Configuración → Inventario y cotización">Vigencia (días)<input type="number" min={1} value={cot.vigencia_dias ?? ''} onChange={(e) => set('vigencia_dias', e.target.value)} /></label>
       </div>
-      <p className="tenue pequeño" style={{ margin: '2px 0 0' }}>Las condiciones, la forma de pago y los datos del pie del informe se toman de Configuración → Inventario y cotización.</p>
     </div>
   )
 }
@@ -337,7 +415,7 @@ function Item({ it, n, calc, base, areas, factores, onChange, onQuitar, onDuplic
 function Area({ a, titulo, parte, base, factores, onChange, onQuitar }) {
   const ter = a.area === AREA_TERCEROS
   const set = (k, v) => onChange({ ...a, [k]: v })
-  const f = factores?.areas?.[a.area] || {}
+  const f = a.factores || factores?.areas?.[a.area] || {}
   return (
     <div className="cot-area">
       <div className="cot-area-cab">
@@ -420,6 +498,12 @@ function Instalacion({ inst, calc, base, factores, onChange }) {
   const set = (k, x) => onChange({ ...v, [k]: x })
   const setL = (i, k, x) => set('lineas', v.lineas.map((l, j) => (j === i ? { ...l, [k]: x } : l)))
   const f = factores?.areas?.[AREA_INSTALACION] || {}
+  if (v.fijo != null) return (
+    <div className="cot-item cot-inst">
+      <div className="cot-item-cab"><b>Instalación</b><span className="cot-item-precio"><b>venta {pesos(v.fijo)}</b></span></div>
+      <p className="tenue pequeño">En el programa anterior la instalación se cotizaba como un valor fijo, sin detalle de horarios ni materiales.</p>
+    </div>
+  )
   return (
     <div className="cot-item cot-inst">
       <div className="cot-item-cab">
@@ -471,10 +555,10 @@ function Totales({ calc, factores }) {
           <tr><td><b>Subtotal</b></td><td className="num"><b>{pesos(calc.subtotal)}</b></td></tr>
           <tr><td>IVA {calc.ivaPct} %</td><td className="num">{pesos(calc.iva)}</td></tr>
           <tr className="cot-total"><td><b>Total</b></td><td className="num"><b>{pesos(calc.total)}</b></td></tr>
-          <tr><td className="tenue pequeño">Costo · margen</td><td className="num tenue pequeño">{pesos(calc.costo)} · {pesos(calc.margen)}{calc.subtotal - calc.transporte - calc.diseno > 0 ? ` (${Math.round(calc.margen / (calc.subtotal - calc.transporte - calc.diseno) * 100)} %)` : ''}</td></tr>
+          <tr><td className="tenue pequeño" title={factores?.tomados ? `Factores tomados el ${new Date(factores.tomados).toLocaleDateString('es-CO')}` : ''}>Costo · margen</td><td className="num tenue pequeño">{pesos(calc.costo)} · {pesos(calc.margen)}{calc.subtotal - calc.transporte - calc.diseno > 0 ? ` (${Math.round(calc.margen / (calc.subtotal - calc.transporte - calc.diseno) * 100)} %)` : ''}</td></tr>
         </tbody>
       </table>
-      {factores?.tomados && <p className="tenue pequeño der">Factores tomados el {new Date(factores.tomados).toLocaleDateString('es-CO')}.</p>}
+
     </div>
   )
 }

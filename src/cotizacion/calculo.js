@@ -56,7 +56,9 @@ export function calcularParte(area, horas, materiales, terceros, factores) {
 }
 
 export function calcularItem(item, factores) {
-  const partes = (item.areas || []).map((a) => calcularParte(a.area, a.area === AREA_TERCEROS ? 0 : a.horas, a.materiales, a.terceros, factores))
+  // a.factores: factores propios del área (cotizaciones del programa anterior, que guardaban los factores por área de cada ítem)
+  const partes = (item.areas || []).map((a) => calcularParte(a.area, a.area === AREA_TERCEROS ? 0 : a.horas, a.materiales, a.terceros,
+    a.factores ? { ...factores, areas: { ...factores?.areas, [a.area]: a.factores } } : factores))
   const unit = partes.reduce((s, p) => s + p.venta, 0)
   const costoUnit = partes.reduce((s, p) => s + p.costo, 0)
   const cant = n(item.cantidad) || 0
@@ -66,6 +68,8 @@ export function calcularItem(item, factores) {
 
 export function calcularInstalacion(inst, factores) {
   if (!inst || !inst.incluir) return null
+  // Programa anterior: la instalación era un valor fijo, sin detalle
+  if (inst.fijo != null) { const v = Math.round(n(inst.fijo)); return { lineas: [], manoObra: 0, material: 0, otros: v, base: v, factorIntervencion: 1, costo: v, venta: v, margen: 0, horas: 0, faltan: [], fijo: true } }
   const area = AREA_INSTALACION
   const f = factores?.areas?.[area] || {}
   const recargos = factores?.recargos || {}
