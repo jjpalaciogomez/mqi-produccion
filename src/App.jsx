@@ -193,6 +193,8 @@ function Menu({ titulo, items, ruta }) {
   useEffect(() => { setAbierto(false) }, [ruta])
   if (!items.length) return null
   const activo = items.some(([r]) => ruta === r || (r === '/' && ruta.startsWith('/op/')) || (r !== '/' && ruta.startsWith(r + '/')))
+  // Con una sola opción no se despliega: es un enlace directo (como Logística)
+  if (items.length === 1) return <a href={`#${items[0][0]}`} className={'menu-titulo' + (activo ? ' activo' : '')}>{titulo}</a>
   return (
     <div ref={ref} className={'menu-sup' + (abierto ? ' abierto' : '')}
       onMouseEnter={(e) => e.nativeEvent.pointerType !== 'touch' && setAbierto(true)} onMouseLeave={() => setAbierto(false)}>
