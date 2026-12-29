@@ -40,6 +40,17 @@ const ESTILO = `
   body.cliente .c-par{grid-template-columns:150px 1fr}
   body.cliente .firma{margin-top:14px;font-size:10px}
   body.cliente .pie-mqi{margin-top:8px;font-size:9px;text-align:center;color:#3b4252} body.cliente .pie-mqi .banco{margin:0 0 4px;font-size:9.5px;text-align:left}
+  /* ---- Costeo interno: misma hoja carta que el informe al cliente (puede ocupar varias hojas) ---- */
+  body.costeo{padding:0;font-size:11px;line-height:1.38} body.costeo .hoja{width:195.9mm;margin:0 auto}
+  @media screen{body.costeo{padding:14px 0} body.costeo .hoja{background:#fff;padding:9mm 10mm;width:215.9mm;min-height:279.4mm;box-shadow:0 2px 10px rgba(0,0,0,.18)}}
+  @media print{body.costeo{padding:0}}
+  body.costeo .cab{padding-bottom:8px;margin-bottom:10px;border-bottom-width:2px} body.costeo .cab img{height:44px}
+  body.costeo .cab .doc h1{font-size:16px} body.costeo .cab .doc .n{font-size:12px}
+  body.costeo .datos{gap:1px 18px;margin-bottom:8px} body.costeo .datos b{min-width:62px}
+  body.costeo h2{font-size:12px;margin:12px 0 4px} body.costeo h3{font-size:11px;margin:8px 0 3px}
+  body.costeo table{margin:2px 0 6px} body.costeo th{font-size:9px;padding:4px 6px} body.costeo td{padding:3px 6px}
+  body.costeo .desc{font-size:9.5px} body.costeo .chip{font-size:9.5px}
+  body.costeo .tot{width:260px} body.costeo .tot td{padding:1px 6px} body.costeo .tot .g td{font-size:12.5px;padding-top:4px}
   .condiciones{margin-top:18px;font-size:12px} .c-tit{font-weight:700;text-align:center;margin:8px 0 3px} .c-esp{height:4px}
   .c-par{display:grid;grid-template-columns:200px 1fr} .c-par span:first-child{font-weight:600}
   .banco{background:#1d2433;color:#fff;font-weight:700;padding:3px 6px;margin-top:14px}
@@ -130,7 +141,7 @@ export function htmlCosteo(cot, calc, base) {
       const mats = a.area === AREA_TERCEROS
         ? (a.terceros || []).map((t) => `<tr><td>${esc(t.descripcion)}${t.proveedor ? ` <span class="muted">· ${esc(t.proveedor)}</span>` : ''}</td><td class="num">${cant(t.cantidad)}</td><td class="num">${pesos(t.valor)}</td><td class="num">${pesos((Number(t.cantidad) || 0) * (Number(t.valor) || 0))}</td></tr>`).join('')
         : (a.materiales || []).map((m) => `<tr><td><span class="muted">${esc(m.codigo)}</span> ${esc(m.nombre)}</td><td class="num">${cant(m.cantidad)}</td><td class="num">${pesos(m.precio)}</td><td class="num">${pesos((Number(m.cantidad) || 0) * (Number(m.precio) || 0))}</td></tr>`).join('')
-      return `<h3>${esc(nombreArea(a.area))} <span class="chip">desperdicio ${fa.desperdicio ?? '—'} %</span>${a.area !== AREA_TERCEROS ? `<span class="chip">hora ${pesos(fa.valor_hora)}</span><span class="chip">CIF ${fa.factor_indirecto ?? '—'} %</span>` : ''}<span class="chip">rentabilidad ${fa.rentabilidad ?? '—'} %</span></h3>
+      return `<h3>${esc(nombreArea(a.area))} <span class="chip">desperdicio ${fa.desperdicio ?? '—'} %</span>${a.area !== AREA_TERCEROS ? `<span class="chip">hora ${pesos(fa.valor_hora)}</span><span class="chip">CIF ${fa.factor_indirecto != null ? Math.round(fa.factor_indirecto * 100) / 100 : '—'} %</span>` : ''}<span class="chip">rentabilidad ${fa.rentabilidad ?? '—'} %</span></h3>
         ${mats ? `<table><thead><tr><th>${a.area === AREA_TERCEROS ? 'Servicio' : 'Material'}</th><th class="num">Cantidad</th><th class="num">Precio</th><th class="num">Subtotal</th></tr></thead><tbody>${mats}</tbody></table>` : ''}
         <table><tbody>
           ${a.area !== AREA_TERCEROS ? `<tr><td>Mano de obra: ${cant(p.horas)} h × ${pesos(fa.valor_hora)} = ${pesos(p.manoObra)} · con CIF</td><td class="num">${pesos(p.manoObraConCif)}</td></tr>` : ''}
@@ -170,7 +181,8 @@ export function abrirInforme(tipo, cot, calc, base) {
   const w = window.open('', '_blank')
   if (!w) { alert('El navegador bloqueó la ventana. Permite las ventanas emergentes para este sitio.'); return }
   const cl = tipo === 'cliente'
-  w.document.write(`<!DOCTYPE html><html lang="es"${cl ? ' class="cl"' : ''}><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>${ESTILO}</style></head><body${cl ? ' class="cliente"' : ''}>
-    <div class="noprint"><button onclick="window.print()">Imprimir / Guardar PDF</button></div>${cl ? `<div class="hoja"><div class="ajuste">${cuerpo}</div></div>${AJUSTAR}` : cuerpo}</body></html>`)
+  // Los dos informes se ven en hoja carta, igual a como quedan al imprimir
+  w.document.write(`<!DOCTYPE html><html lang="es" class="cl"><head><meta charset="utf-8"><title>${esc(titulo)}</title><style>${ESTILO}</style></head><body class="${cl ? 'cliente' : 'costeo'}">
+    <div class="noprint"><button onclick="window.print()">Imprimir / Guardar PDF</button></div>${cl ? `<div class="hoja"><div class="ajuste">${cuerpo}</div></div>${AJUSTAR}` : `<div class="hoja">${cuerpo}</div>`}</body></html>`)
   w.document.close()
 }

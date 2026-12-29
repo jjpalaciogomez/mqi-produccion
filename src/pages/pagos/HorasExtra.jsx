@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { sb, q } from '../../supabase.js'
 import { useEnVivo } from '../../vivo.js'
 import { Aviso, Badge, Cargando, Modal } from '../../ui.jsx'
@@ -11,29 +11,84 @@ import { useOrden } from '../../nomina/orden.jsx'
 const C = M.CATEGORIAS
 const NOMBRES = { HED: 'Extra diurna', HEN: 'Extra nocturna', RN: 'Recargo nocturno', HDF: 'Dominical/festiva diurna', HNDF: 'Dominical/festiva nocturna', HEDF: 'Extra dom./fest. diurna', HENF: 'Extra dom./fest. nocturna' }
 
-export default function HorasExtra({ config, empleados, soloLectura }) {
+// Filas de la tabla nomina_horas_extra para una semana, calculadas de la jornada
+function filaHE(semana, inicio, id, emp, h, cfg) {
+  const c = M.calcularHorasExtra(emp, h, cfg)
+  return { semana, semana_inicio: inicio, empleado_id: id, nombre: emp.Nombre, area: emp.Area || null, valor_hora: c.ValorHora,
+    ...Object.fromEntries(C.map((k) => [k.toLowerCase(), Number(h[k]) || 0])), ...Object.fromEntries(C.map((k) => ['v_' + k.toLowerCase(), c['Valor' + k]])), total: c.TotalHorasExtra,
+    actualizado: new Date().toISOString() }
+}
+const igualHoras = (g, h) => C.every((k) => Math.abs((Number(g?.[k.toLowerCase()]) || 0) - (Number(h[k]) || 0)) < 0.005)
+
+// El cuadro semanal es SIEMPRE lo que dice la jornada: se calcula y se guarda solo.
+// Se sincronizan la semana en curso, la anterior y toda semana con jornadas registradas o corregidas después de lo guardado
+// (las semanas viejas que nadie ha tocado no se recalculan, para no cambiar lo ya pagado con el salario de hoy).
+async function sincronizar(datos, emps, empPorId, cfg, festivos, soloSemana) {
+  const hoy = hoyCO(), vie = M.viernesDeSemana(hoy)
+  const fijas = new Set([vie, M.fechaISOMasDias(vie, -7)])
+  const cambios = []
+  for (const g of ['industrial', 'litografia']) {
+    const ids = new Set(M.empleadosParaHorasExtra(emps, g).map((e) => e.ID_Empleado))
+    const tsJ = {}
+    datos.jornadas.forEach((j) => { if (j.grupo !== g || !j.fecha) return; const w = M.viernesDeSemana(j.fecha); if (!tsJ[w] || (j.actualizado || '') > tsJ[w]) tsJ[w] = j.actualizado || '' })
+    const heW = {}
+    datos.he.forEach((r) => { if (!ids.has(r.empleado_id)) return; const w = r.semana_inicio || M.semanaInicioDeLabel(r.semana); (heW[w] = heW[w] || {})[r.empleado_id] = r })
+    // Las semanas confirmadas (ya listas para pagar o pagadas) no cambian solas
+    const conf = new Set(datos.semanas.filter((x) => x.grupo === g).map((x) => x.semana_inicio))
+    const semanas = soloSemana ? (soloSemana.grupo === g ? [soloSemana.inicio] : [])
+      : Object.keys(tsJ).filter((w) => !conf.has(w) && (fijas.has(w) || (heW[w] && Object.values(heW[w]).some((r) => (r.actualizado || '') < tsJ[w]))))
+    for (const w of semanas) {
+      const semana = M.etiquetaSemana(w)
+      const calc = M.calcularHorasExtraDesdeJornada(datos.jornadas, M.fechasDeSemana(w), g, cfg, festivos)
+      ids.forEach((id) => {
+        const h = Object.fromEntries(C.map((k) => [k, M.redondear2((calc[id] || {})[k] || 0)]))
+        const g0 = (heW[w] || {})[id] || datos.he.find((r) => r.semana === semana && r.empleado_id === id)
+        if (igualHoras(g0, h)) return
+        if (empPorId[id]) cambios.push(filaHE(semana, w, id, empPorId[id], h, cfg))
+      })
+    }
+  }
+  for (let i = 0; i < cambios.length; i += 500) await q(sb.from('nomina_horas_extra').upsert(cambios.slice(i, i + 500), { onConflict: 'semana,empleado_id' }))
+  return cambios.length
+}
+
+export default function HorasExtra({ config, empleados, soloLectura, perfil }) {
   const { cfg, festivos } = config
   const emps = useMemo(() => empleadosMotor(empleados), [empleados])
   const empPorId = useMemo(() => porId(emps), [emps])
   const [datos, setDatos] = useState(null) // { jornadas, he }
   const [semana, setSemana] = useState(() => opcionesSemana().anterior)
   const [grupo, setGrupo] = useState('industrial')
-  const [filas, setFilas] = useState([])
-  const [sucio, setSucio] = useState(false)
-  const [error, setError] = useState(''), [ok, setOk] = useState('')
-  const [guardando, setGuardando] = useState(false)
+  const [error, setError] = useState('')
+  const [sinc, setSinc] = useState('') // '', 'actualizando', 'ok', 'error'
   const [vista, setVista] = useState('cuadro')
   const [banco, setBanco] = useState(null)
-  const [editar, setEditar] = useState(null)
+  const corriendo = useRef(false)
 
   const cargar = useCallback(async () => {
     try {
-      const [jornadas, he] = await Promise.all([todas('jornadas'), todas('nomina_horas_extra')])
-      setDatos({ jornadas, he }); setError('')
+      const [jornadas, he, semanas, borradores] = await Promise.all([todas('jornadas'), todas('nomina_horas_extra'),
+        todas('nomina_semanas', (x) => x, 'semana_inicio').catch(() => []), q(sb.from('jornadas_borrador').select('grupo, fecha')).catch(() => [])])
+      const d = { jornadas, he, semanas, borradores }
+      setDatos(d); setError('')
+      return d
     } catch (e) { setError(e.message) }
   }, [])
-  useEffect(() => { cargar() }, [cargar])
-  useEnVivo(() => { if (!sucio) cargar() }, ['jornadas', 'nomina_horas_extra'])
+  // Carga y deja la tabla guardada igual a la jornada (quien no puede editar solo ve lo calculado)
+  const cargarYSincronizar = useCallback(async () => {
+    if (corriendo.current) return
+    corriendo.current = true
+    try {
+      const d = await cargar()
+      if (!d || soloLectura || !emps.length) return
+      setSinc('actualizando')
+      const n = await sincronizar(d, emps, empPorId, cfg, festivos)
+      if (n) await cargar()
+      setSinc('ok')
+    } catch (e) { setSinc('error'); setError('No se pudo actualizar el cuadro con la jornada: ' + e.message) } finally { corriendo.current = false }
+  }, [cargar, soloLectura, emps, empPorId, cfg, festivos])
+  useEffect(() => { cargarYSincronizar() }, [cargarYSincronizar])
+  useEnVivo(cargarYSincronizar, ['jornadas', 'nomina_horas_extra', 'nomina_semanas', 'jornadas_borrador'])
 
   const inicio = M.semanaInicioDeLabel(semana)
   const fechas = useMemo(() => M.fechasDeSemana(inicio), [inicio])
@@ -41,20 +96,43 @@ export default function HorasExtra({ config, empleados, soloLectura }) {
   const desdeJornada = useMemo(() => (datos ? M.calcularHorasExtraDesdeJornada(datos.jornadas, fechas, grupo, cfg, festivos) : {}), [datos, fechas, grupo, cfg, festivos])
   const opciones = useMemo(() => opcionesSemana(datos ? [...new Set(datos.he.map((r) => r.semana))] : []), [datos])
 
-  // Arma el cuadro: lo guardado de la semana, o lo calculado desde la jornada
-  useEffect(() => {
-    if (!datos || sucio) return
-    const lista = M.empleadosParaHorasExtra(emps, grupo).sort((a, b) => (a.Area || '').localeCompare(b.Area || '', 'es') || (a.Nombre || '').localeCompare(b.Nombre || '', 'es'))
-    const guardado = Object.fromEntries(datos.he.filter((r) => r.semana === semana).map((r) => [r.empleado_id, r]))
-    setFilas(lista.map((e) => {
-      const g = guardado[e.ID_Empleado], j = desdeJornada[e.ID_Empleado] || {}
-      const h = Object.fromEntries(C.map((c) => [c, g ? Number(g[c.toLowerCase()]) || 0 : M.redondear2(j[c] || 0)]))
-      return { id: e.ID_Empleado, nombre: e.Nombre, area: e.Area, guardado: !!g, ...h }
-    }))
-  }, [datos, semana, grupo, emps, desdeJornada, sucio])
+  const confirmada = datos?.semanas.find((x) => x.semana_inicio === inicio && x.grupo === grupo) || null
+  // El cuadro: lo que dice la jornada. Si la semana está confirmada, lo confirmado (y se avisa si la jornada cambió después)
+  const filas = useMemo(() => {
+    const guardado = Object.fromEntries((datos?.he || []).filter((r) => r.semana === semana).map((r) => [r.empleado_id, r]))
+    return M.empleadosParaHorasExtra(emps, grupo)
+      .sort((a, b) => (a.Area || '').localeCompare(b.Area || '', 'es') || (a.Nombre || '').localeCompare(b.Nombre || '', 'es'))
+      .map((e) => {
+        const j = Object.fromEntries(C.map((c) => [c, M.redondear2((desdeJornada[e.ID_Empleado] || {})[c] || 0)]))
+        const g = guardado[e.ID_Empleado]
+        const h = confirmada ? Object.fromEntries(C.map((c) => [c, Number(g?.[c.toLowerCase()]) || 0])) : j
+        return { id: e.ID_Empleado, nombre: e.Nombre, area: e.Area, ...h, difiere: !!confirmada && !igualHoras(g, j), jornada: j }
+      })
+  }, [datos, semana, emps, grupo, desdeJornada, confirmada])
+  const diferencias = filas.filter((f) => f.difiere)
 
-  const aplicar = (i, cambios) => { setSucio(true); setOk(''); setFilas((fs) => fs.map((f, j) => (j === i ? { ...f, ...cambios, editado: true } : f))) }
-  const traerJornada = () => { setSucio(true); setFilas((fs) => fs.map((f) => ({ ...f, ...Object.fromEntries(C.map((c) => [c, M.redondear2((desdeJornada[f.id] || {})[c] || 0)])) }))) }
+  // Para confirmar: la semana terminó, cada día laboral tiene jornada registrada y no hay días a medio registrar
+  const fin = M.fechaISOMasDias(inicio, 6)
+  const conJornada = new Set((datos?.jornadas || []).filter((j) => j.grupo === grupo).map((j) => j.fecha))
+  const faltan = fechas.filter((d) => M.esDiaLaboralNormal(d, festivos) && !conJornada.has(d))
+  const aMedias = [...new Set((datos?.borradores || []).filter((b) => b.grupo === grupo && fechas.includes(b.fecha)).map((b) => b.fecha))].sort()
+  const motivoNo = fin >= hoyCO() ? 'La semana aún no termina (va hasta el jueves ' + fechaCorta(fin).slice(0, 5) + ').'
+    : faltan.length ? `Faltan jornadas por registrar: ${faltan.map((d) => fechaCorta(d).slice(0, 5)).join(', ')}.`
+    : aMedias.length ? `Hay jornadas a medio registrar (sin guardar): ${aMedias.map((d) => fechaCorta(d).slice(0, 5)).join(', ')}.` : ''
+  const [confirmando, setConfirmando] = useState(false)
+  const confirmar = async () => {
+    setError('')
+    try {
+      setConfirmando(true)
+      await sincronizar(datos, emps, empPorId, cfg, festivos, { grupo, inicio }) // deja lo guardado exactamente igual a la jornada
+      await q(sb.from('nomina_semanas').upsert({ semana_inicio: inicio, grupo, confirmada_en: new Date().toISOString(), confirmada_por: perfil?.nombre || null }, { onConflict: 'semana_inicio,grupo' }))
+      await cargar()
+    } catch (e) { setError(e.message) } finally { setConfirmando(false) }
+  }
+  const quitarConfirmacion = async () => {
+    setError('')
+    try { setConfirmando(true); await q(sb.from('nomina_semanas').delete().eq('semana_inicio', inicio).eq('grupo', grupo)); await cargarYSincronizar() } catch (e) { setError(e.message) } finally { setConfirmando(false) }
+  }
 
   const calc = (f) => {
     const emp = empPorId[f.id]
@@ -67,68 +145,56 @@ export default function HorasExtra({ config, empleados, soloLectura }) {
   }
   const totales = filas.reduce((a, f) => { const c = calc(f); a.bruto += c.TotalHorasExtra; a.neto += c.neto; return a }, { bruto: 0, neto: 0 })
 
-  const guardar = async () => {
-    setError(''); setOk('')
-    try {
-      setGuardando(true)
-      const filasBD = filas.map((f) => {
-        const emp = empPorId[f.id], c = M.calcularHorasExtra(emp, f, cfg)
-        return { semana, semana_inicio: inicio, empleado_id: f.id, nombre: emp.Nombre, area: emp.Area || null, valor_hora: c.ValorHora,
-          ...Object.fromEntries(C.map((k) => [k.toLowerCase(), Number(f[k]) || 0])), ...Object.fromEntries(C.map((k) => ['v_' + k.toLowerCase(), c['Valor' + k]])), total: c.TotalHorasExtra }
-      })
-      await q(sb.from('nomina_horas_extra').delete().eq('semana', semana).in('empleado_id', filas.map((f) => f.id)))
-      if (filasBD.length) await q(sb.from('nomina_horas_extra').insert(filasBD))
-      setOk(`Semana guardada (${grupo === 'industrial' ? 'Industrial' : 'Litografía'}): ${filasBD.length} personas.`)
-      setSucio(false); await cargar()
-    } catch (e) { setError(e.message) } finally { setGuardando(false) }
-  }
-
+  // El archivo del banco sale de lo mismo que se ve en el cuadro
   const prepararBanco = () => {
     try {
-      setBanco(M.datosBancolombiaHorasExtra(semana, datos.he.filter((r) => r.semana === semana), empPorId, cadena, cfg, hoyCO()))
+      setError('')
+      const ids = new Set(filas.map((f) => f.id))
+      setBanco(M.datosBancolombiaHorasExtra(semana, datos.he.filter((r) => r.semana === semana && ids.has(r.empleado_id)), empPorId, cadena, cfg, hoyCO()))
     } catch (e) { setError(e.message) }
   }
 
   if (!datos) return error ? <Aviso>{error}</Aviso> : <Cargando />
-  const guardadaSemana = datos.he.some((r) => r.semana === semana)
   return (
     <div>
       <div className="barra-horas">
-        <select value={semana} onChange={(e) => { setSucio(false); setSemana(e.target.value) }}>
+        <select value={semana} onChange={(e) => setSemana(e.target.value)}>
           {opciones.lista.map((s) => <option key={s} value={s}>{s}{s === opciones.actual ? ' (en curso)' : ''}</option>)}
         </select>
         <div className="segmentado">
-          <button className={grupo === 'industrial' ? 'sel' : ''} onClick={() => { setSucio(false); setGrupo('industrial') }}>Industrial</button>
-          <button className={grupo === 'litografia' ? 'sel' : ''} onClick={() => { setSucio(false); setGrupo('litografia') }}>Litografía</button>
+          <button className={grupo === 'industrial' ? 'sel' : ''} onClick={() => setGrupo('industrial')}>Industrial</button>
+          <button className={grupo === 'litografia' ? 'sel' : ''} onClick={() => setGrupo('litografia')}>Litografía</button>
         </div>
         <div className="segmentado">
           {[['cuadro', 'Cuadro'], ['resumen', 'Resumen de la semana'], ['saldos', 'Saldos pendientes']].map(([v, t]) => <button key={v} className={vista === v ? 'sel' : ''} onClick={() => setVista(v)}>{t}</button>)}
         </div>
-        {guardadaSemana ? <Badge tone="ok">Semana guardada</Badge> : <Badge tone="warn">Sin guardar</Badge>}
-        <button className="btn btn-sec btn-sm" disabled={!guardadaSemana} onClick={prepararBanco}>Archivo Bancolombia</button>
-        {vista === 'cuadro' && <>
-          <span className="empuja pagos-total">A pagar <b>{pesos(totales.neto)}</b></span>
-          {sucio && <Badge tone="warn">Cambios sin guardar</Badge>}
-          {!soloLectura && <>
-          <button className="btn btn-sec btn-sm" onClick={traerJornada} title="Reemplaza las horas del cuadro por las calculadas desde la jornada">Traer horas de la jornada</button>
-          <button className="btn btn-ok btn-sm" disabled={guardando} onClick={guardar}>{guardando ? 'Guardando…' : 'Guardar semana'}</button>
-          </>}
-        </>}
+        {confirmada ? <Badge tone="ok" title={`Confirmada el ${new Date(confirmada.confirmada_en).toLocaleString('es-CO')}${confirmada.confirmada_por ? ' por ' + confirmada.confirmada_por : ''}`}>Confirmada · lista para pagar</Badge>
+          : sinc === 'actualizando' ? <Badge tone="info">Actualizando con la jornada…</Badge> : sinc === 'error' ? <Badge tone="bad">Sin actualizar</Badge>
+          : <Badge tone="warn" title="El cuadro se calcula y se guarda solo cada vez que cambia la jornada">Sin confirmar · al día con la jornada</Badge>}
+        <button className="btn btn-sec btn-sm" disabled={!confirmada} title={confirmada ? '' : 'Primero confirma la semana'} onClick={prepararBanco}>Archivo Bancolombia</button>
+        {!soloLectura && !confirmada && <button className="btn btn-ok btn-sm" disabled={!!motivoNo || confirmando} title={motivoNo || 'Deja la semana fija y lista para pagar'} onClick={confirmar}>{confirmando ? 'Confirmando…' : 'Confirmar semana'}</button>}
+        {!soloLectura && confirmada && <button className="btn-link pequeño" disabled={confirmando} onClick={quitarConfirmacion} title="Vuelve a calcularse sola desde la jornada">Quitar confirmación</button>}
+        {vista === 'cuadro' && <span className="empuja pagos-total">A pagar <b>{pesos(totales.neto)}</b></span>}
       </div>
       <Aviso>{error}</Aviso>
-      <Aviso tipo="ok">{ok}</Aviso>
+      {!confirmada && motivoNo && !soloLectura && <p className="tenue pequeño">Para confirmar: {motivoNo}</p>}
+      {confirmada && diferencias.length > 0 && (
+        <Aviso tipo="warn">La jornada cambió después de confirmar esta semana: {diferencias.length} persona(s) tienen horas distintas a las confirmadas
+          ({diferencias.map((f) => `${f.nombre}: ${C.filter((k) => Math.abs((Number(f[k]) || 0) - f.jornada[k]) >= 0.005).map((k) => `${k} ${num(Number(f[k]) || 0)} → ${num(f.jornada[k])}`).join(', ')}`).join(' · ')}).
+          El cuadro muestra lo confirmado. Si hay que pagar la diferencia, quita la confirmación (el cuadro se actualiza con la jornada) y vuelve a confirmar.</Aviso>
+      )}
       {vista === 'cuadro' && <>
         <AlertasFaltantes soloAnterior f={calcularFaltantes([...new Set(datos.jornadas.filter((j) => j.grupo === grupo).map((j) => j.fecha))], festivos)} />
-        {soloLectura && <div className="aviso-consulta">Solo consulta y exportación: este usuario no puede editar ni guardar el cuadro.</div>}
+        {soloLectura && <div className="aviso-consulta">Solo consulta y exportación.</div>}
         <div className="tabla-cont">
-          <table className={'tabla tabla-pagos' + (soloLectura ? '' : ' tabla-click')}>
-            <thead><tr><th>Nombre</th><th>Área</th>{C.map((c) => <th key={c} title={NOMBRES[c]} className="num">{c}</th>)}<th className="num">Valor hora</th><th className="num">Extras (bruto)</th><th title="Horas por devolver (descanso nocturno / llegadas tarde)">Descuento por devolver (h)</th><th className="num">Neto a pagar</th><th className="num">Saldo pendiente (h)</th></tr></thead>
+          <table className="tabla tabla-pagos">
+            <thead><tr><th>Nombre</th><th>Área</th>{C.map((c) => <th key={c} title={NOMBRES[c]} className="num">{c}</th>)}<th className="num">Valor hora</th><th className="num">Extras (bruto)</th><th title="Horas por devolver (descanso nocturno / llegadas tarde / lo debe todo)">Descuento por devolver (h)</th><th className="num">Neto a pagar</th><th className="num">Saldo pendiente (h)</th></tr></thead>
             <tbody>
-              {filas.map((f, i) => {
+              {filas.map((f) => {
                 const c = calc(f)
                 return (
-                  <tr key={f.id} onClick={() => !soloLectura && setEditar(i)} className={f.editado ? 'fila-editada' : ''} title={soloLectura ? '' : 'Clic para corregir las horas'}>
-                    <td><b>{f.nombre}</b>{!f.guardado && <div className="tenue">calculado de la jornada</div>}</td>
+                  <tr key={f.id} className={f.difiere ? 'fila-editada' : ''}>
+                    <td><b>{f.nombre}</b>{f.difiere && <div className="tenue">la jornada cambió</div>}</td>
                     <td className="tenue">{f.area}</td>
                     {C.map((k) => <td key={k} className="num">{Number(f[k]) ? num(Number(f[k])) : ''}</td>)}
                     <td className="num">{pesos(c.ValorHora)}</td>
@@ -146,44 +212,12 @@ export default function HorasExtra({ config, empleados, soloLectura }) {
         <div className="pagos-pie">
           <span>Bruto: <b>{pesos(totales.bruto)}</b> · A pagar: <b>{pesos(totales.neto)}</b></span>
         </div>
-        <p className="ayuda-txt">Las horas se calculan solas desde la Jornada (viernes a jueves). Para corregirlas haz clic en la persona antes de guardar. El descuento por descanso nocturno y llegadas tarde se aplica sobre HED, HEN, HEDF y HENF, en ese orden.</p>
+        <p className="ayuda-txt">El cuadro sale siempre de la Jornada (viernes a jueves) y se guarda solo: si hay que corregir horas, se corrige la jornada de ese día. Cuando la semana termina y todas sus jornadas están registradas, "Confirmar semana" la deja fija y habilita el archivo del banco. El descuento por horas por devolver se aplica sobre HED, HEN, HEDF y HENF, en ese orden.</p>
       </>}
       {vista === 'resumen' && <Resumen datos={datos} semana={semana} fechas={fechas} grupo={grupo} cfg={cfg} festivos={festivos} cadena={cadena} inicio={inicio} emps={emps} />}
       {vista === 'saldos' && <Saldos cadena={cadena} empPorId={empPorId} grupo={grupo} />}
       {banco && <ModalBanco res={banco} tipo="HORAS_EXTRA" onClose={() => setBanco(null)} />}
-      {editar !== null && filas[editar] && <ModalHoras f={filas[editar]} calc={calc} desdeJornada={desdeJornada[filas[editar].id] || {}}
-        onAplicar={(c) => { aplicar(editar, c); setEditar(null) }} onClose={() => setEditar(null)} />}
     </div>
-  )
-}
-
-function ModalHoras({ f: inicial, calc, desdeJornada, onAplicar, onClose }) {
-  const [d, setD] = useState(Object.fromEntries(C.map((c) => [c, inicial[c]])))
-  const c = calc({ ...inicial, ...d })
-  return (
-    <Modal titulo={`${inicial.nombre} · horas extra`} onClose={onClose} ancho={720}>
-      <form onSubmit={(e) => { e.preventDefault(); onAplicar(d) }}>
-        <table className="tabla tabla-resumen">
-          <thead><tr><th>Tipo</th><th className="num">Según jornada</th><th className="num">Horas a pagar</th><th className="num">Valor</th></tr></thead>
-          <tbody>{C.map((k) => (
-            <tr key={k}><td><b>{k}</b> <span className="tenue">{NOMBRES[k]}</span></td>
-              <td className="num tenue">{M.redondear2(desdeJornada[k] || 0) || ''}</td>
-              <td className="num"><input className="num-in" type="number" step="0.25" min="0" value={d[k]} onChange={(e) => setD({ ...d, [k]: e.target.value })} style={{ width: 90 }} /></td>
-              <td className="num">{c['Valor' + k] ? pesos(c['Valor' + k]) : ''}</td></tr>
-          ))}
-            <tr className="sub"><td colSpan={3}><b>Bruto</b> <span className="tenue">(valor hora {pesos(c.ValorHora)})</span></td><td className="num"><b>{pesos(c.TotalHorasExtra)}</b></td></tr>
-            {c.aplicado.AplicadoTotal > 0 && <tr><td colSpan={3}>Descuento por horas por devolver: {c.aplicado.AplicadoTotal} h ({M.textoAplicado(c.aplicado.Aplicado)}){c.aplicado.SaldoFinal > 0 ? ` · quedan ${c.aplicado.SaldoFinal} h` : ''}</td><td className="num">−{pesos(c.aplicado.ValorDescuento)}</td></tr>}
-            <tr className="sub"><td colSpan={3}><b>A pagar</b></td><td className="num"><b>{pesos(c.neto)}</b></td></tr>
-          </tbody>
-        </table>
-        <div className="acciones" style={{ marginTop: 14 }}>
-          <button type="button" className="btn btn-sec" onClick={() => setD(Object.fromEntries(C.map((k) => [k, M.redondear2(desdeJornada[k] || 0)])))}>Usar las de la jornada</button>
-          <button type="button" className="btn btn-sec" onClick={onClose}>Cancelar</button>
-          <button className="btn btn-ok">Aplicar</button>
-        </div>
-        <p className="tenue pequeño">"Aplicar" deja el cambio en el cuadro; para que quede en firme usa "Guardar semana" arriba.</p>
-      </form>
-    </Modal>
   )
 }
 

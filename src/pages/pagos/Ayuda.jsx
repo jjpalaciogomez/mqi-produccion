@@ -49,8 +49,8 @@ export const AYUDA = {
     acciones: [
       'Elige la semana (viernes a jueves) y el grupo: <b>Industrial</b> (todas las áreas menos Litografía) o <b>Litografía</b>. Cada grupo se maneja por separado.',
       'Arriba del cuadro aparece una alerta con los <b>días de la semana anterior que aún no tienen registro de Jornada</b>. Regístralos en Jornada antes de liquidar.',
-      'Las horas salen solas de la Jornada. Para corregir a alguien, haz clic en su fila: se abre una ventana con sus horas por tipo, lo que dice la jornada y el valor. <b>Traer horas de la jornada</b> reemplaza todo el cuadro con lo calculado.',
-      'Pulsa <b>Guardar semana</b>.',
+      'El cuadro sale siempre de la Jornada y se guarda solo cada vez que cambia: no hay que traer ni guardar nada. Para corregir horas, se corrige la jornada de ese día.',
+      'Cuando la semana termina (jueves) y todas sus jornadas están registradas, pulsa <b>Confirmar semana</b>: queda fija y lista para pagar, y se habilita el <b>Archivo Bancolombia</b>. Si la jornada cambia después de confirmar, el cuadro avisa las diferencias; para pagarlas, quita la confirmación y vuelve a confirmar.',
       '<b>Resumen de la semana</b>: por empleado, qué días hicieron horas extra, las horas canceladas por descansos y llegadas tarde y el neto a pagar, con detalle día por día y descarga a Excel.',
       '<b>Saldos pendientes</b>: el conteo en horas por empleado (descansos y llegadas tarde) y su historial de movimientos.',
       '<b>Archivo Bancolombia</b>: arma el archivo de pago de la semana guardada (Industrial + Litografía juntos).',

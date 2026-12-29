@@ -140,6 +140,7 @@ export function EditorCotizacion({ id, perfil }) {
   const [guardando, setGuardando] = useState(false)
   const [sucio, setSucio] = useState(false)
   const [historial, setHistorial] = useState(false)
+  const [borrar, setBorrar] = useState(false)
   const [versiones, setVersiones] = useState([])
   const [sel, setSel] = useState(0) // ítem abierto a la derecha (número) o 'inst'
   const [verOp, setVerOp] = useState(null)
@@ -246,6 +247,18 @@ export function EditorCotizacion({ id, perfil }) {
       ir('/cotizaciones/' + n.id)
     } catch (e) { setError(e.message) }
   }
+  // Borrar: definitivo (con su historial). Gestor: cualquiera que no esté en OP. Comercial: sus borradores.
+  const puedeBorrar = !anterior && !!cot.id && cot.estado !== 'en_op' && (gestor || (perfil.rol === 'comercial' && cot.estado === 'borrador'))
+  const borrarCotizacion = async () => {
+    setError('')
+    try {
+      const r = await q(sb.from('cotizaciones').delete().eq('id', cot.id).select('id'))
+      if (!r.length) throw new Error('No se pudo borrar: tu usuario no tiene permiso para borrar esta cotización.')
+      const otra = versiones.filter((v) => v.id !== cot.id).sort((a, b) => b.version - a.version)[0]
+      setBorrar(false); setSucio(false)
+      ir(otra ? '/cotizaciones/' + otra.id : '/cotizaciones')
+    } catch (e) { setBorrar(false); setError(e.message) }
+  }
   const actualizarPrecios = () => {
     const precio = Object.fromEntries(base.materiales.map((m) => [m.id, m.precio_ultimo]))
     const fix = (mats) => (mats || []).map((m) => (precio[m.material_id] != null ? { ...m, precio: precio[m.material_id] } : m))
@@ -312,6 +325,7 @@ export function EditorCotizacion({ id, perfil }) {
             </>}
             {editable && <button className="btn btn-sec btn-sm c3" onClick={actualizarPrecios} title="Toma el último precio de compra de cada material">Actualizar precios</button>}
             {editable && <button className="btn btn-sec btn-sm c3" onClick={actualizarFactores} title="Toma los factores y condiciones de Configuración">Actualizar factores</button>}
+            {puedeBorrar && <button className="btn btn-peligro btn-sm c6" onClick={() => setBorrar(true)}>Borrar cotización</button>}
           </div>
           {sucio && <p className="tenue pequeño">Hay cambios sin guardar.</p>}
         </aside>
@@ -342,6 +356,16 @@ export function EditorCotizacion({ id, perfil }) {
         </section>
       </div>
       {historial && <Historial cot={cot} onClose={() => setHistorial(false)} />}
+      {borrar && (
+        <Modal titulo={`Borrar la cotización ${numTxt(cot)}`} onClose={() => setBorrar(false)}>
+          <p>Se borra <b>definitivamente</b> «{cot.nombre || 'sin nombre'}»{versiones.length > 1 ? ` (solo la versión ${cot.version}; las demás versiones se conservan)` : ''}, junto con su historial de cambios. <b>No se puede deshacer.</b></p>
+          {cot.estado !== 'borrador' && <p className="tenue">Si solo quieres que no se use, puedes anularla: queda guardada para consulta.</p>}
+          <div className="acciones">
+            <button className="btn btn-sec" onClick={() => setBorrar(false)}>Cancelar</button>
+            <button className="btn btn-peligro" onClick={borrarCotizacion}>Sí, borrar definitivamente</button>
+          </div>
+        </Modal>
+      )}
       {verOp && <DetalleOp numero={verOp} terN={Object.fromEntries(base.terceros.map((t) => [t.id, t.nombre]))} onClose={() => setVerOp(null)} />}
     </div>
   )
