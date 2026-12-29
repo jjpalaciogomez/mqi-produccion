@@ -224,8 +224,11 @@ export function EditorCotizacion({ id, perfil }) {
     } catch (e) { setError(e.message); setGuardando(false); return false }
   }
   const cambiarEstado = async (estado) => {
-    if (estado === 'aprobada' && (!calc.completa || !cot.tercero_id || !cot.items.length)) return setError('Para aprobar, la cotización necesita cliente, al menos un ítem y todos los factores de las áreas que usa.')
-    if (estado === 'anulada' && !window.confirm('¿Anular esta cotización? Queda en el historial y ya no se puede editar.')) return
+    if (estado === 'op') {
+      if (!calc.completa || !cot.tercero_id || !cot.items.length) return setError('Para pasar a OP, la cotización necesita cliente, al menos un ítem y todos los factores de las áreas que usa.')
+      if (sucio && !(await guardar())) return
+      return setAOP(true)
+    }
     await guardar({ estado })
   }
   const copiar = async (comoVersion) => {
@@ -270,12 +273,11 @@ export function EditorCotizacion({ id, perfil }) {
   const actualizarFactores = async () => { const x = separar(await factoresVigentes()); setCot((c) => ({ ...c, factores: x.factores, condiciones: x.condiciones })); setSucio(true); setOk('Factores y condiciones actualizados con los de Configuración. Guarda para conservarlos.') }
 
   // Cambios de estado permitidos (un solo selector en vez de un botón por estado)
-  const transiciones = !cot.id || anterior ? [] : [
-    editable && cot.estado === 'borrador' && ['enviada', 'Marcar enviada'],
-    gestor && ['borrador', 'enviada', 'rechazada'].includes(cot.estado) && ['aprobada', 'Aprobar'],
-    gestor && cot.estado === 'aprobada' && ['enviada', 'Quitar aprobación (vuelve a enviada)'],
-    editable && ['borrador', 'enviada'].includes(cot.estado) && ['rechazada', 'Rechazada por el cliente'],
-    editable && cot.estado !== 'anulada' && ['anulada', 'Anular'],
+  // Solo dos salidas: pasar a OP (la aprobación) o rechazada por el cliente
+  const abierta = ['borrador', 'enviada', 'aprobada'].includes(cot.estado)
+  const transiciones = !cot.id || anterior || !abierta ? [] : [
+    gestor && ['op', 'Pasar a OP'],
+    editable && ['rechazada', 'Rechazada por el cliente'],
   ].filter(Boolean)
   const areasItem = base.areas.filter((a) => a.codigo !== AREA_INSTALACION && !AREAS_NO_COTIZAN.includes(a.codigo))
   return (
@@ -326,7 +328,6 @@ export function EditorCotizacion({ id, perfil }) {
             </>}
             {editable && <button className="btn btn-sec btn-sm c3" onClick={actualizarPrecios} title="Toma el último precio de compra de cada material">Actualizar precios</button>}
             {editable && <button className="btn btn-sec btn-sm c3" onClick={actualizarFactores} title="Toma los factores y condiciones de Configuración">Actualizar factores</button>}
-            {gestor && !anterior && cot.estado === 'aprobada' && <button className="btn btn-ok btn-sm c6" disabled={sucio} title={sucio ? 'Guarda primero los cambios' : 'Crea la OP con número consecutivo, los ítems, las horas y los materiales de esta cotización'} onClick={() => setAOP(true)}>Pasar a OP</button>}
             {puedeBorrar && <button className="btn btn-peligro btn-sm c6" onClick={() => setBorrar(true)}>Borrar cotización</button>}
           </div>
           {sucio && <p className="tenue pequeño">Hay cambios sin guardar.</p>}

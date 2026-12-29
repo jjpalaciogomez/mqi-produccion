@@ -1,5 +1,5 @@
 -- =====================================================================
--- Etapa 5: paso de cotización aprobada a OP.
+-- Etapa 5: paso de cotización a OP (pasar a OP es la aprobación).
 --  * Toda OP nueva sale de una cotización aprobada, con número consecutivo (desde ajustes.cotizacion.op_desde = 3953).
 --    El diseñador ya no crea OP desde la OT, y nadie escribe el número a mano.
 --  * Al pasar se pide la fecha de compromiso y, si hay, la OT de Diseño: la OP queda unida a ella y el diseñador
@@ -76,7 +76,10 @@ begin
   perform pg_advisory_xact_lock(hashtext('numero_op'));
   select * into c from cotizaciones where id = p_cot for update;
   if not found then raise exception 'No existe la cotización'; end if;
-  if c.estado <> 'aprobada' then raise exception 'Solo una cotización aprobada pasa a OP (estado: %)', c.estado; end if;
+  -- Pasar a OP es la aprobación: sale de borrador (o de enviada/aprobada en las que ya estaban así)
+  if c.estado not in ('borrador', 'enviada', 'aprobada') then raise exception 'Esta cotización no se puede pasar a OP (estado: %)', c.estado; end if;
+  if c.tercero_id is null then raise exception 'La cotización necesita cliente para pasar a OP'; end if;
+  if jsonb_array_length(coalesce(c.items, '[]'::jsonb)) = 0 then raise exception 'La cotización necesita al menos un ítem para pasar a OP'; end if;
   if exists (select 1 from cotizaciones where numero = c.numero and id <> c.id and estado = 'en_op') then
     raise exception 'Otra versión de la cotización % ya pasó a OP', c.numero;
   end if;
@@ -148,7 +151,8 @@ begin
     end loop;
   end if;
 
-  update cotizaciones set estado = 'en_op', op_numero = v_num::text, orden_id = v_id, ot_numero = coalesce(v_ot, ot_numero) where id = c.id;
+  update cotizaciones set estado = 'en_op', op_numero = v_num::text, orden_id = v_id, ot_numero = coalesce(v_ot, ot_numero),
+    aprobada_por = coalesce(aprobada_por, auth.uid()), aprobada_en = coalesce(aprobada_en, now()) where id = c.id;
   return v_id;
 end $$;
 revoke execute on function public.pasar_cotizacion_a_op(uuid, date, text) from public, anon;
