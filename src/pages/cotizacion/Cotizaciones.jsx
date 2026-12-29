@@ -69,7 +69,7 @@ const separar = (f) => { const { _condiciones, _vigencia, ...factores } = f; ret
 export function ListaCotizaciones({ perfil }) {
   const [lista, setLista] = useState(null)
   const [error, setError] = useState('')
-  const [estado, setEstado] = useState('activas')
+  const [estado, setEstado] = useState('todas')
   const [buscar, setBuscar] = useState('')
   const [terN, setTerN] = useState({})
   const [conAnt, setConAnt] = useState(true)
@@ -104,10 +104,10 @@ export function ListaCotizaciones({ perfil }) {
       <div className="titulo-pagina"><h1>Cotizaciones</h1><button className="btn" onClick={() => ir('/cotizaciones/nueva')}>+ Nueva cotización</button></div>
       <div className="filtros">
         <select value={estado} onChange={(e) => setEstado(e.target.value)}>
-          <option value="activas">Activas (borrador, enviada, aprobada)</option>
-          {Object.entries(ESTADOS_COT).map(([k, [t]]) => <option key={k} value={k}>{t}</option>)}
-          {conAnt && <option value="anterior">Solo del programa anterior</option>}
           <option value="todas">Todas</option>
+          <option value="activas">Pendientes (sin pasar a OP)</option>
+          {['borrador', 'rechazada', 'en_op'].map((k) => <option key={k} value={k}>{ESTADOS_COT[k][0]}</option>)}
+          {conAnt && <option value="anterior">Solo del programa anterior</option>}
         </select>
         <input className="buscar" placeholder="Buscar número, proyecto, cliente, comercial, OP…" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
         <label className="check"><input type="checkbox" checked={conAnt} onChange={(e) => { setConAnt(e.target.checked); if (!e.target.checked && estado === 'anterior') setEstado('activas') }} /> Ver también las del programa anterior</label>
