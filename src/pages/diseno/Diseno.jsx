@@ -424,8 +424,8 @@ function ModalDetalle({ ot, d, hoy, gestor, setModal, ...ctx }) {
         {fila('Fecha de cierre', fechaCorta(o.fecha_cierre))}
         {fila('Horas totales', num(d.totales[o.numero] || 0, 1))}
         {fila('Orden de producción', d.ops[o.numero]
-          ? <><b>{d.ops[o.numero].numero_provisional ? 'OP creada (el número lo asigna el Administrador al aprobar)' : `OP ${d.ops[o.numero].numero}`}</b> <Badge tone={d.ops[o.numero].estado === 'en_diseno' ? 'warn' : 'info'}>{ESTADO_OP[d.ops[o.numero].estado] || d.ops[o.numero].estado}</Badge>{(gestor || esMia(o, ctx.yo)) && <> · <a href={`#/diseno/op/${d.ops[o.numero].id}`}>abrir documentación</a></>}{gestor && <> · <a href={`#/op/${d.ops[o.numero].id}`}>abrir en Producción</a></>}</>
-          : puedeCrearOP(o, { gestor, ...ctx }) ? <button className="btn btn-sm" onClick={() => { ctx.setError(''); setModal({ tipo: 'crear-op', ot: o }) }}>+ Crear OP de esta OT</button> : null)}
+          ? <><b>{d.ops[o.numero].numero_provisional ? 'OP sin número (se asigna al pasar la cotización a OP)' : `OP ${d.ops[o.numero].numero}`}</b> <Badge tone={d.ops[o.numero].estado === 'en_diseno' ? 'warn' : 'info'}>{ESTADO_OP[d.ops[o.numero].estado] || d.ops[o.numero].estado}</Badge>{(gestor || esMia(o, ctx.yo)) && <> · <a href={`#/diseno/op/${d.ops[o.numero].id}`}>abrir documentación</a></>}{gestor && <> · <a href={`#/op/${d.ops[o.numero].id}`}>abrir en Producción</a></>}</>
+          : <span className="tenue pequeño">Aún sin OP. La OP sale de la cotización aprobada (Cotizaciones → Pasar a OP), donde se une esta OT.</span>)}
         {fila('Observaciones', o.observaciones ? <span style={{ whiteSpace: 'pre-wrap' }}>{o.observaciones}</span> : null)}
       </tbody></table>
       <h3 style={{ margin: '14px 0 6px' }}>Historial de horas</h3>

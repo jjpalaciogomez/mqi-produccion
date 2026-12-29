@@ -233,14 +233,14 @@ export function ModalDocumento({ docId, perfil, gestor, puedeOP, soloLectura, on
   if (!soloLectura && puedeOP && EDITABLE.includes(doc.estado)) acciones.push(
     <button key="e" className="btn" disabled={ocupado || falta.length > 0} title={falta.length ? `Falta: ${falta.join(', ')}` : ''}
       onClick={() => hacer(async () => { if (sucio) await guardar(); await q(sb.rpc('enviar_documento', { p_doc: doc.id, p_obs: obs || null })) }, 'Enviada a revisión del Administrador.')}>Enviar a revisión</button>)
-  // Al aprobar, si la OP aún no tiene número, el Administrador le asigna número y fecha de compromiso
+  // El número de OP y la fecha de compromiso salen de la cotización aprobada (Cotizaciones → Pasar a OP): ya no se escriben aquí
   const pideNumero = !soloLectura && admin && doc.estado === 'pendiente_revision' && (orden.numero_provisional || !orden.fecha_compromiso)
-  const faltaNumero = pideNumero && (!asig.numero.trim() || !asig.fecha || !!repetida)
-  const asignar = async () => { if (pideNumero) await q(sb.rpc('asignar_numero_op', { p_orden: orden.id, p_numero: asig.numero.trim(), p_fecha_compromiso: asig.fecha })) }
+  const faltaNumero = pideNumero
+  const asignar = async () => {}
   if (!soloLectura && admin && doc.estado === 'pendiente_revision') {
-    acciones.push(<button key="a" className="btn" disabled={ocupado || falta.length > 0 || faltaNumero} title={faltaNumero ? 'Escribe el número de OP y la fecha de compromiso' : ''}
-      onClick={() => hacer(async () => { if (sucio) await guardar(); await asignar(); await q(sb.rpc('aprobar_documento', { p_doc: doc.id, p_obs: obs || null })) }, pideNumero ? `Orden aprobada. La OP quedó con el número ${asig.numero.trim()}.` : 'Orden aprobada.')}>Aprobar</button>)
-    acciones.push(<button key="al" className="btn btn-ok" disabled={ocupado || falta.length > 0 || faltaNumero} title={faltaNumero ? 'Escribe el número de OP y la fecha de compromiso' : ''} onClick={() => hacer(async () => {
+    acciones.push(<button key="a" className="btn" disabled={ocupado || falta.length > 0 || faltaNumero} title={faltaNumero ? 'La OP aún no tiene número: pásala desde su cotización aprobada' : ''}
+      onClick={() => hacer(async () => { if (sucio) await guardar(); await asignar(); await q(sb.rpc('aprobar_documento', { p_doc: doc.id, p_obs: obs || null })) }, 'Orden aprobada.')}>Aprobar</button>)
+    acciones.push(<button key="al" className="btn btn-ok" disabled={ocupado || falta.length > 0 || faltaNumero} title={faltaNumero ? 'La OP aún no tiene número: pásala desde su cotización aprobada' : ''} onClick={() => hacer(async () => {
       if (sucio) await guardar()
       await asignar()
       await q(sb.rpc('aprobar_documento', { p_doc: doc.id, p_obs: obs || null })); await q(sb.rpc('liberar_documentos', { p_docs: [doc.id] }))
@@ -367,12 +367,8 @@ export function ModalDocumento({ docId, perfil, gestor, puedeOP, soloLectura, on
       )}
       {pideNumero && (
         <div className="doc-asignar">
-          <b>{orden.numero_provisional ? 'Esta OP aún no tiene número.' : 'Esta OP no tiene fecha de compromiso.'}</b> Al aprobar quedan asignados:
-          <div className="fila3" style={{ marginTop: 8 }}>
-            <label>Número de OP *<input value={asig.numero} onChange={(e) => setAsig({ ...asig, numero: e.target.value })} placeholder={orden.numero_provisional ? 'Ej. 3950' : orden.numero} /></label>
-            <label>Fecha de compromiso *<input type="date" value={asig.fecha} onChange={(e) => setAsig({ ...asig, fecha: e.target.value })} /></label>
-          </div>
-          {repetida && <Aviso>Ya existe la OP {repetida.numero} ({repetida.proyecto} · {repetida.cliente}). No se puede repetir el número.</Aviso>}
+          <b>{orden.numero_provisional ? 'Esta OP aún no tiene número.' : 'Esta OP no tiene fecha de compromiso.'}</b> El número (consecutivo) y la fecha de compromiso se asignan al pasar a OP la cotización aprobada:
+          en <a href="#/cotizaciones">Cotizaciones</a>, abre la cotización aprobada, pulsa <b>Pasar a OP</b> y elige la OT {orden.diseno_ot || ''}. Después de eso se puede aprobar esta orden.
         </div>
       )}
       {pideObs && (

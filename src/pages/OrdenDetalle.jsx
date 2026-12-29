@@ -1,3 +1,4 @@
+import PresupuestoOP from './op/PresupuestoOP.jsx'
 import { useOPExistente } from '../numeroOP.js'
 import { SIN_FECHA, estaOculta, evaluarOP, hoyCO } from '../cumplimiento.js'
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
@@ -127,9 +128,11 @@ export default function OrdenDetalle({ id, perfil, gestor, modoDiseno }) {
         <button className={vista === 'estructura' ? 'sel' : ''} onClick={() => setVista('estructura')}>Ítems y pasos</button>
         <button className={vista === 'mapa' ? 'sel' : ''} onClick={() => setVista('mapa')}>Mapa del proyecto</button>
         {(orden.requiere_documentacion || d.docs.length > 0 || gestor) && <button className={vista === 'docs' ? 'sel' : ''} onClick={() => setVista('docs')}>Documentación técnica</button>}
+        <button className={vista === 'presupuesto' ? 'sel' : ''} onClick={() => setVista('presupuesto')}>Presupuesto y materiales</button>
       </div>
 
-      {vista === 'docs' ? <DocumentosOP orden={orden} items={d.items} perfil={perfil} gestor={gestor} puedeOP={d.puedeOP} />
+      {vista === 'presupuesto' ? <PresupuestoOP orden={orden} items={d.items} />
+        : vista === 'docs' ? <DocumentosOP orden={orden} items={d.items} perfil={perfil} gestor={gestor} puedeOP={d.puedeOP} />
         : vista === 'mapa'
         ? <Mapa orden={orden} items={d.items} comps={d.comps} tareas={d.tareas} productos={d.productos} />
         : <RegistrosCtx.Provider value={d.registros}><Estructura d={d} gestor={gestor} perfil={perfil} recargar={cargar} setError={setError} /></RegistrosCtx.Provider>}

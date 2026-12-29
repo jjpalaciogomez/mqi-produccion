@@ -141,6 +141,7 @@ export function EditorCotizacion({ id, perfil }) {
   const [sucio, setSucio] = useState(false)
   const [historial, setHistorial] = useState(false)
   const [borrar, setBorrar] = useState(false)
+  const [aOP, setAOP] = useState(false)
   const [versiones, setVersiones] = useState([])
   const [sel, setSel] = useState(0) // ítem abierto a la derecha (número) o 'inst'
   const [verOp, setVerOp] = useState(null)
@@ -281,7 +282,7 @@ export function EditorCotizacion({ id, perfil }) {
     <div className="pagos cot-editor">
       <div className="titulo-pagina">
         <h1>{cot.id ? `Cotización ${numTxt(cot)}` : 'Nueva cotización'} {cot.estado && <Badge tone={est(cot.estado)[1]}>{est(cot.estado)[0]}</Badge>}
-          {cot.op_numero && (anterior ? <button className="btn-link pequeño" onClick={() => setVerOp(cot.op_numero)}>OP {cot.op_numero}</button> : <span className="pequeño">OP {cot.op_numero}</span>)}</h1>
+          {cot.op_numero && (anterior ? <button className="btn-link pequeño" onClick={() => setVerOp(cot.op_numero)}>OP {cot.op_numero}</button> : cot.orden_id ? <a className="btn-link pequeño" href={'#/op/' + cot.orden_id}>OP {cot.op_numero} →</a> : <span className="pequeño">OP {cot.op_numero}</span>)}</h1>
         <button className="btn btn-sec" onClick={() => { if (!sucio || window.confirm('Hay cambios sin guardar. ¿Salir de todas formas?')) ir('/cotizaciones') }}>‹ Cotizaciones</button>
       </div>
       {versiones.length > 1 && (
@@ -325,6 +326,7 @@ export function EditorCotizacion({ id, perfil }) {
             </>}
             {editable && <button className="btn btn-sec btn-sm c3" onClick={actualizarPrecios} title="Toma el último precio de compra de cada material">Actualizar precios</button>}
             {editable && <button className="btn btn-sec btn-sm c3" onClick={actualizarFactores} title="Toma los factores y condiciones de Configuración">Actualizar factores</button>}
+            {gestor && !anterior && cot.estado === 'aprobada' && <button className="btn btn-ok btn-sm c6" disabled={sucio} title={sucio ? 'Guarda primero los cambios' : 'Crea la OP con número consecutivo, los ítems, las horas y los materiales de esta cotización'} onClick={() => setAOP(true)}>Pasar a OP</button>}
             {puedeBorrar && <button className="btn btn-peligro btn-sm c6" onClick={() => setBorrar(true)}>Borrar cotización</button>}
           </div>
           {sucio && <p className="tenue pequeño">Hay cambios sin guardar.</p>}
@@ -356,6 +358,7 @@ export function EditorCotizacion({ id, perfil }) {
         </section>
       </div>
       {historial && <Historial cot={cot} onClose={() => setHistorial(false)} />}
+      {aOP && <PasarAOP cot={cot} calc={calc} base={base} onClose={() => setAOP(false)} />}
       {borrar && (
         <Modal titulo={`Borrar la cotización ${numTxt(cot)}`} onClose={() => setBorrar(false)}>
           <p>Se borra <b>definitivamente</b> «{cot.nombre || 'sin nombre'}»{versiones.length > 1 ? ` (solo la versión ${cot.version}; las demás versiones se conservan)` : ''}, junto con su historial de cambios. <b>No se puede deshacer.</b></p>
@@ -599,6 +602,60 @@ function Totales({ calc, factores }) {
 }
 
 // ---------- Historial ----------
+// ----- Paso de cotización aprobada a OP (etapa 5): número consecutivo, ítems, horas presupuestadas y materiales autorizados -----
+function PasarAOP({ cot, calc, base, onClose }) {
+  const [fecha, setFecha] = useState('')
+  const [ot, setOt] = useState('')
+  const [ots, setOts] = useState([])
+  const [num, setNum] = useState(null)
+  const [error, setError] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  useEffect(() => {
+    q(sb.rpc('siguiente_numero_op')).then(setNum).catch(() => {})
+    // OT de Diseño que aún no tienen OP con número
+    Promise.all([q(sb.from('diseno_ot').select('numero, cliente, proyecto, estado').order('numero', { ascending: false })), q(sb.from('ordenes').select('diseno_ot, numero_provisional').not('diseno_ot', 'is', null))])
+      .then(([o, ords]) => { const usadas = new Set(ords.filter((x) => !x.numero_provisional).map((x) => x.diseno_ot)); setOts(o.filter((x) => !usadas.has(x.numero) && !['Finalizado', 'Cerrada', 'Anulada', 'Cancelada'].includes(x.estado))) }).catch(() => {})
+  }, [])
+  const nombreArea = (c) => base.areas.find((a) => a.codigo === c)?.nombre || c
+  const nMat = cot.items.reduce((s, it) => s + it.areas.reduce((t, a) => t + (a.materiales || []).length, 0), 0) + (cot.instalacion?.incluir ? (cot.instalacion.materiales || []).length : 0)
+  const pasar = async (e) => {
+    e.preventDefault(); setError('')
+    if (!fecha) return setError('Escribe la fecha de compromiso.')
+    setEnviando(true)
+    try {
+      const id = await q(sb.rpc('pasar_cotizacion_a_op', { p_cot: cot.id, p_fecha_compromiso: fecha, p_ot: ot || null }))
+      window.location.hash = '/op/' + id
+    } catch (err) { setError(err.message); setEnviando(false) }
+  }
+  return (
+    <Modal titulo={`Pasar la cotización ${numTxt(cot)} a OP`} onClose={onClose} ancho={620}>
+      <form className="form" onSubmit={pasar}>
+        <p style={{ marginTop: 0 }}>Se crea la <b>OP N.º {num ?? '…'}</b> (consecutivo del sistema) para <b>{base.terceros.find((t) => t.id === cot.tercero_id)?.nombre || 'el cliente'}</b> · {cot.nombre}.</p>
+        <div className="fila2">
+          <label>Fecha de compromiso *<input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} required /></label>
+          <label>OT de Diseño (opcional)
+            <select value={ot} onChange={(e) => setOt(e.target.value)}>
+              <option value="">Sin OT</option>
+              {ots.map((o) => <option key={o.numero} value={o.numero}>{o.numero} · {o.cliente} – {o.proyecto}</option>)}
+            </select>
+          </label>
+        </div>
+        <p className="tenue pequeño">{ot ? 'La OP queda unida a la OT y nace «En diseño»: el diseñador hace la documentación técnica y el Administrador la libera a planta.' : 'Sin OT, la OP queda en borrador para que el planeador le agregue los productos y las rutas.'}</p>
+        <table className="tabla tabla-compacta">
+          <thead><tr><th>Pasa a la OP</th><th className="num"></th></tr></thead>
+          <tbody>
+            <tr><td>Ítems (descripción y cantidad)</td><td className="num">{cot.items.length}</td></tr>
+            {Object.entries(calc.horasArea).map(([a, h]) => <tr key={a}><td>Horas presupuestadas · {nombreArea(a)}</td><td className="num">{String(h).replace('.', ',')} h</td></tr>)}
+            <tr><td>Materiales autorizados (líneas)</td><td className="num">{nMat}</td></tr>
+          </tbody>
+        </table>
+        <Aviso>{error}</Aviso>
+        <div className="acciones"><button type="button" className="btn btn-sec" onClick={onClose}>Cancelar</button><button className="btn btn-ok" disabled={enviando}>{enviando ? 'Creando la OP…' : `Crear OP ${num ?? ''}`}</button></div>
+      </form>
+    </Modal>
+  )
+}
+
 function Historial({ cot, onClose }) {
   const [h, setH] = useState(null)
   const [nombres, setNombres] = useState({})

@@ -72,7 +72,7 @@ export default function Tablero({ gestor, rol }) {
         <div className="titulo-acciones">
           <BotonAyuda clave="tablero" rol={rol} />
           {gestor && <a className="btn btn-sec" href="#/programacion">Programación</a>}
-          {gestor && <a className="btn" href="#/nueva">+ Nueva OP</a>}
+          {gestor && <a className="btn" href="#/cotizaciones" title="Las OP salen de una cotización aprobada (Pasar a OP)">+ Nueva OP desde cotización</a>}
         </div>
       </div>
 
@@ -99,7 +99,7 @@ export default function Tablero({ gestor, rol }) {
 
       <Aviso>{error}</Aviso>
       {!ordenes ? <Cargando /> : lista.length === 0 ? (
-        <div className="vacio">No hay órdenes {filtro === 'activas' ? 'activas' : filtro === 'ocultas' ? 'ocultas' : ''}. {gestor && <a href="#/nueva">Crear la primera OP</a>}</div>
+        <div className="vacio">No hay órdenes {filtro === 'activas' ? 'activas' : filtro === 'ocultas' ? 'ocultas' : ''}. {gestor && <a href="#/cotizaciones">Crear una OP desde una cotización aprobada</a>}</div>
       ) : (
         <div className="tabla-cont">
           <table className="tabla tabla-click tabla-tablero">
