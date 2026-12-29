@@ -401,7 +401,8 @@ function Encabezado({ cot, set, base, cliente }) {
 
 // ---------- Ítem ----------
 function Item({ it, n, calc, base, areas, factores, onChange, onQuitar, onDuplicar, onMover }) {
-  const [nuevaArea, setNuevaArea] = useState('')
+  const [verSel, setVer] = useState(0)
+  const ver = Math.min(verSel, Math.max(0, it.areas.length - 1))
   const set = (k, v) => onChange({ ...it, [k]: v })
   const setArea = (i, v) => set('areas', it.areas.map((a, j) => (j === i ? v : a)))
   const usadas = it.areas.map((a) => a.area)
@@ -421,17 +422,27 @@ function Item({ it, n, calc, base, areas, factores, onChange, onQuitar, onDuplic
         </span>
       </div>
       <textarea rows={2} className="cot-desc" value={it.descripcion || ''} onChange={(e) => set('descripcion', e.target.value)} placeholder="Descripción para el cliente (medidas, materiales, acabados…)" />
-      {it.areas.map((a, i) => (
-        <Area key={a.area} a={a} titulo={nombreArea(a.area)} parte={calc?.partes[i]} base={base} factores={factores}
-          onChange={(v) => setArea(i, v)} onQuitar={() => set('areas', it.areas.filter((_, j) => j !== i))} />
-      ))}
-      <div className="cot-agregar-area">
-        <select value={nuevaArea} onChange={(e) => setNuevaArea(e.target.value)}>
-          <option value="">+ Agregar área…</option>
-          {areas.filter((a) => !usadas.includes(a.codigo)).map((a) => <option key={a.codigo} value={a.codigo}>{nombreArea(a.codigo)}</option>)}
-        </select>
-        {nuevaArea && <button type="button" className="btn btn-sm" onClick={() => { set('areas', [...it.areas, { area: nuevaArea, horas: '', materiales: [], terceros: [] }]); setNuevaArea('') }}>Agregar</button>}
+      {/* Áreas del ítem: un botón por área; se ve una a la vez */}
+      <div className="cot-areas-tabs">
+        {it.areas.map((a, i) => (
+          // span y no button: así también se puede cambiar de área en las cotizaciones de solo consulta
+          <span role="button" tabIndex={0} key={a.area} className={'cot-area-tab' + (i === ver ? ' sel' : '') + (calc?.partes[i]?.faltan.length ? ' falta' : '')}
+            onClick={() => setVer(i)} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), setVer(i))}>
+            {nombreArea(a.area)} <span>{pesos(calc?.partes[i]?.venta)}</span>
+          </span>
+        ))}
+        <span className="cot-agregar-area">
+          <select value="" onChange={(e) => { if (!e.target.value) return; set('areas', [...it.areas, { area: e.target.value, horas: '', materiales: [], terceros: [] }]); setVer(it.areas.length) }}>
+            <option value="">+ Agregar área…</option>
+            {areas.filter((a) => !usadas.includes(a.codigo)).map((a) => <option key={a.codigo} value={a.codigo}>{nombreArea(a.codigo)}</option>)}
+          </select>
+        </span>
       </div>
+      {it.areas.length === 0 && <p className="tenue pequeño">Este ítem aún no tiene áreas: agrégalas con "+ Agregar área…".</p>}
+      {it.areas[ver] && (
+        <Area key={it.areas[ver].area} a={it.areas[ver]} titulo={nombreArea(it.areas[ver].area)} parte={calc?.partes[ver]} base={base} factores={factores}
+          onChange={(v) => setArea(ver, v)} onQuitar={() => { set('areas', it.areas.filter((_, j) => j !== ver)); setVer(Math.max(0, ver - 1)) }} />
+      )}
     </div>
   )
 }

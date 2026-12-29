@@ -984,3 +984,14 @@ fieldset:disabled .tabla-jornada input, fieldset:disabled .tabla-jornada select 
 /* Cotización de solo consulta (programa anterior, en OP, anulada…): sin controles de edición */
 .cot-der fieldset:disabled :is(.cot-item-btns, .cot-buscar-mat, .cot-agregar-area, .cot-area-cab > .btn-link, td > .btn-link, .btn-sm, .lista-simple) { display: none; }
 .cot-der fieldset:disabled :is(input, textarea, select) { background: transparent; color: inherit; opacity: 1; }
+
+/* Áreas del ítem como botones (una a la vez) */
+.cot-areas-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 8px 0 10px; }
+.cot-area-tab { border: 1px solid var(--borde, #d5d9e0); background: #fff; border-radius: 8px; padding: 6px 12px; font-weight: 600; font-size: 13.5px; cursor: pointer; color: inherit; }
+.cot-area-tab span { font-weight: 500; color: #6b7280; margin-left: 4px; font-size: 12.5px; }
+.cot-area-tab.sel { background: #1d2433; color: #fff; border-color: #1d2433; }
+.cot-area-tab.sel span { color: #d1d5db; }
+.cot-area-tab.falta { border-color: #e7a3a3; }
+.cot-areas-tabs .cot-agregar-area { margin: 0; }
+.cot-areas-tabs .cot-agregar-area select { padding: 5px 8px; font-size: 13px; }
+
