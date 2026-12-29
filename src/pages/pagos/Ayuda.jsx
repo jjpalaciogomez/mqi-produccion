@@ -113,7 +113,7 @@ export const AYUDA = {
       'Aquí se registra todo: incapacidad, accidente, ausencias, permisos, calamidad y <b>vacaciones</b>. Alimenta la Nómina quincenal, el saldo de Vacaciones y el informe de Ausentismo.',
       'Es independiente de la Jornada (que solo se usa para horas extra).',
       'Los días hábiles excluyen domingos y festivos (el sábado sí cuenta). <b>Incapacidad y Accidente de trabajo se cuentan en días calendario</b>, con quincena de 15 días.',
-      'Incapacidad: 66,67 % (accidente 100 %), sin auxilio de transporte. Vacaciones y Calamidad: 100 % del básico, sin auxilio. Permiso y Ausentismo sin justa causa: no se pagan.',
+      'Incapacidad: 66,67 % (accidente 100 %), sin auxilio de transporte. Vacaciones registradas aquí y Calamidad: 100 % del básico, sin auxilio (las vacaciones se liquidan mejor en Vacaciones → «Liquidar salida a vacaciones», que paga al salir). Permiso y Ausentismo sin justa causa: no se pagan.',
       'Si la quincena ya estaba guardada en Nómina, usa <b>Recalcular desde Ausentismos</b> allá y guarda de nuevo.',
       'Contabilidad puede registrar ausencias, pero no eliminarlas.',
     ],
@@ -121,7 +121,7 @@ export const AYUDA = {
   vacaciones: {
     titulo: 'Vacaciones',
     acciones: [
-      'Esta pestaña muestra el <b>saldo</b>. Para registrar un período de vacaciones ve a <b>Ausentismos</b> con Tipo = «Vacaciones».',
+      'Esta pestaña muestra el <b>saldo</b>. Las vacaciones se pagan <b>al salir</b>: pulsa <b>Liquidar salida a vacaciones</b>, elige la persona, el día que sale y los días hábiles. Se paga salario ÷ 30 × días calendario del período (incluye sábados, domingos y festivos) menos salud y pensión, y sale el archivo Bancolombia. Los días hábiles salen del saldo y la nómina quincenal descuenta esos días (columna «Vac. pag.»). Si se anula la liquidación, todo se revierte.',
       'Haz clic en una persona para ver todos sus registros. La tabla se ordena con clic en el encabezado y se descarga en Excel.',
     ],
     notas: [
@@ -129,7 +129,7 @@ export const AYUDA = {
       'Los días hábiles excluyen domingos y festivos; el sábado sí cuenta.',
       'Lo disfrutado suma lo registrado históricamente y lo registrado en Ausentismos con Tipo = «Vacaciones».',
       'El «Saldo inicial Excel» es el dato del control anterior (corte 01/09/2026); se muestra aparte y no altera el cálculo.',
-      'Vacaciones se paga al 100 % del básico, sin auxilio de transporte.',
+      'Las vacaciones liquidadas al salir no se vuelven a pagar en la quincena: esos días quedan en «Vac. pag.» sin básico ni auxilio. Solo las registradas en Ausentismos (sin liquidar) se pagan en la quincena al 100 % del básico, sin auxilio.',
     ],
   },
   informes: {

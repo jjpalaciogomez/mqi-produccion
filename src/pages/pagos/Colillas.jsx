@@ -143,6 +143,7 @@ async function dibujarColilla(d) {
     const ds = []
     if (Number(nb.dias)) ds.push(h2(nb.dias) + ' trabajados')
     if (Number(nb.dias_vacaciones)) ds.push(h2(nb.dias_vacaciones) + ' de vacaciones')
+    if (Number(nb.dias_vac_anticipadas)) ds.push(h2(nb.dias_vac_anticipadas) + ' de vacaciones ya pagadas al salir')
     if (Number(nb.dias_licencia)) ds.push(h2(nb.dias_licencia) + ' de licencia remunerada')
     if (Number(nb.incapacidad)) ds.push(h2(nb.incapacidad) + ' de incapacidad')
     if (ds.length) filas.push({ t: 'nota', txt: 'Días: ' + ds.join(' · ') })

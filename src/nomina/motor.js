@@ -427,6 +427,7 @@ export function diasVacacionesEnQuincena(idEmp, qIni, qFin, vacaciones, festivos
   let dias = 0
   vacaciones.forEach((v) => {
     if (v.empleado_id !== idEmp || v.estado !== 'Activo' || (v.tipo || 'Periodo') !== 'Periodo') return
+    if (v.liquidacion_id) return // pagadas por anticipado: la nómina las descuenta (diasVacAnticipadasEnQuincena)
     if (!v.fecha_inicio || !v.fecha_fin) return
     const desde = v.fecha_inicio > qIni ? v.fecha_inicio : qIni
     const hasta = v.fecha_fin < qFin ? v.fecha_fin : qFin
@@ -434,6 +435,50 @@ export function diasVacacionesEnQuincena(idEmp, qIni, qFin, vacaciones, festivos
     dias += calcularDiasHabiles(desde, hasta, festivos)
   })
   return dias
+}
+// Vacaciones pagadas por anticipado (liquidación «Vacaciones disfrutadas»): días calendario (comerciales, de 15)
+// que caen en la quincena. La nómina no los paga (ni básico ni auxilio): ya se pagaron al salir.
+export function diasVacAnticipadasEnQuincena(idEmp, qIni, qFin, vacaciones) {
+  const cal = []
+  vacaciones.forEach((v) => {
+    if (v.empleado_id !== idEmp || v.estado !== 'Activo' || (v.tipo || 'Periodo') !== 'Periodo' || !v.liquidacion_id) return
+    if (!v.fecha_inicio || !v.fecha_fin || v.fecha_fin < qIni || v.fecha_inicio > qFin) return
+    diasCalendarioComercialEnQuincena(v.fecha_inicio, v.fecha_fin, qIni, qFin, cal)
+  })
+  return Math.min(15, cal.length)
+}
+// Días calendario comerciales (mes de 30) entre dos fechas, con la misma regla de la quincena
+export function diasComercialesPeriodo(inicio, fin) {
+  if (!inicio || !fin || fin < inicio) return 0
+  let total = 0
+  for (let d = inicio.slice(0, 8) + '01'; d <= fin; ) {
+    const [y, m] = d.split('-').map(Number)
+    const ultimo = `${y}-${String(m).padStart(2, '0')}-${String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, '0')}`
+    total += diasCalendarioComercialEnQuincena(inicio, fin, d, ultimo, []).length
+    d = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`
+  }
+  return total
+}
+// Liquidación de vacaciones disfrutadas (pago anticipado al salir): salario ÷ 30 × días calendario del período,
+// menos salud y pensión (4 % + 4 %). Los días hábiles (lun–vie sin festivos) son los que salen del saldo.
+export function liquidarVacacionesDisfrutadas(emp, desde, hasta, festivos) {
+  const habiles = desde && hasta && hasta >= desde ? calcularDiasHabiles(desde, hasta, festivos) : 0
+  const calendario = diasComercialesPeriodo(desde, hasta)
+  const bruto = Math.round((Number(emp?.Salario) || 0) / 30 * calendario)
+  const esPS = emp?.TipoContrato === 'Prestación de servicios'
+  const salud = esPS ? 0 : Math.round(bruto * 0.04)
+  const pension = (esPS || emp?.Pension === 'Jubilado') ? 0 : Math.round(bruto * 0.04)
+  return { habiles, calendario, bruto, salud, pension, neto: bruto - salud - pension }
+}
+// Fecha final de unas vacaciones de N días hábiles que empiezan en «desde» (último día hábil)
+export function finVacaciones(desde, habiles, festivos) {
+  let n = 0, d = desde
+  if (!desde || !(habiles > 0)) return ''
+  for (let i = 0; i < 400; i++) {
+    if (calcularDiasHabiles(d, d, festivos) === 1) { n++; if (n >= habiles) return d }
+    d = fechaISOMasDias(d, 1)
+  }
+  return d
 }
 export const splitIncapacidadPorTipo = (idEmp, qIni, qFin, ausentismos, festivos) => (!qIni || !qFin ? { comun: 0, accidenteTrabajo: 0 } : {
   comun: diasAusentismoEnQuincena(idEmp, ['Incapacidad'], qIni, qFin, ausentismos, festivos),
@@ -479,8 +524,10 @@ export function calcularNominaBase(emp, input, cfg, programado, diasPorTipo) {
   const diasIncap = Math.max(0, Math.min(15, Number(input.Incapacidad) || 0))
   const diasVacaciones = Math.max(0, Math.min(15 - diasIncap, Number(input.DiasVacaciones) || 0))
   const diasLicencia = Math.max(0, Math.min(15 - diasIncap - diasVacaciones, Number(input.DiasLicencia) || 0))
+  // Vacaciones ya pagadas por anticipado: no se pagan en la quincena (ni básico, ni auxilio, ni aportes)
+  const diasVacAnt = Math.max(0, Math.min(15 - diasIncap - diasVacaciones - diasLicencia, Number(input.DiasVacAnticipadas) || 0))
   let dias = Number(input.DiasTrabajados) || 0
-  const maxDias = Math.max(0, 15 - diasIncap - diasVacaciones - diasLicencia)
+  const maxDias = Math.max(0, 15 - diasIncap - diasVacaciones - diasLicencia - diasVacAnt)
   if (dias > maxDias) dias = maxDias
   const esPS = emp.TipoContrato === 'Prestación de servicios'
   const basico = Math.round((emp.Salario / 2) * ((dias + diasVacaciones + diasLicencia) / 15))
@@ -510,7 +557,7 @@ export function calcularNominaBase(emp, input, cfg, programado, diasPorTipo) {
   const pension = (esPS || emp.Pension === 'Jubilado') ? 0 : Math.round(ibc * 0.04)
   const totalDescuentos = salud + pension + otrosDesc + progDesc
   return {
-    DiasTrabajados: dias, Incapacidad: diasIncap, DiasVacaciones: diasVacaciones, DiasLicencia: diasLicencia,
+    DiasTrabajados: dias, Incapacidad: diasIncap, DiasVacaciones: diasVacaciones, DiasLicencia: diasLicencia, DiasVacAnticipadas: diasVacAnt,
     Basico: basico, AuxTransporte: auxTransporte, TotalDevengado: totalDevengado, IBC: ibc, Salud: salud, Pension: pension,
     TotalDescuentos: totalDescuentos, NetoPagar: totalDevengado - totalDescuentos, SubsidioIncapacidad: subsidioIncapacidad, Programado: valorProg,
   }
@@ -536,6 +583,7 @@ export function sugeridosQuincena(emp, qIni, qFin, ausentismos, vacaciones, fest
     DiasVacaciones: diasVacacionesEnQuincena(emp.ID_Empleado, qIni, qFin, vacaciones, festivos)
       + diasAusentismoEnQuincena(emp.ID_Empleado, ['Vacaciones'], qIni, qFin, ausentismos, festivos),
     DiasLicencia: diasAusentismoEnQuincena(emp.ID_Empleado, AUS_TIPOS_LICENCIA_REMUNERADA, qIni, qFin, ausentismos, festivos),
+    DiasVacAnticipadas: diasVacAnticipadasEnQuincena(emp.ID_Empleado, qIni, qFin, vacaciones),
   }
 }
 
@@ -658,7 +706,7 @@ export function lineasCausacionNormal(emp, nb, cfg, splitIncap, quincena, cfgNom
   if (!nitEmp) throw new Error('No tiene cédula registrada en Empleados (el NIT de la causación no puede ir vacío).')
   // Bases de provisiones: los días remunerados de la quincena cuentan completos (trabajados, incapacidad, vacaciones y
   // licencias remuneradas); solo se restan las licencias no remuneradas y los días antes del ingreso o después del retiro.
-  const diasRem = Math.max(0, Math.min(15, (Number(nb.dias) || 0) + (Number(nb.incapacidad) || 0) + (Number(nb.dias_vacaciones) || 0) + (Number(nb.dias_licencia) || 0)))
+  const diasRem = Math.max(0, Math.min(15, (Number(nb.dias) || 0) + (Number(nb.incapacidad) || 0) + (Number(nb.dias_vacaciones) || 0) + (Number(nb.dias_licencia) || 0) + (Number(nb.dias_vac_anticipadas) || 0)))
   const salarioBase = Math.round(((Number(nb.salario) || emp.Salario || 0) / 2) * (diasRem / 15))
   const califica = emp.TipoContrato !== 'Prestación de servicios' && emp.AuxTransporte === 'Sí'
     && (!cfgNom.smlv || (Number(nb.salario) || emp.Salario) <= cfgNom.smlv * (cfgNom.topeAuxTransporteSMLV || 2))
@@ -921,5 +969,5 @@ export function datosBancolombiaLiquidacion(liq, detalle, empleadosPorId, cfg, h
     if (f) filas.push(f)
   })
   return { encabezado: encabezadoBanco(cfg, liq.tipo === 'Prima' ? `PRIMA${sem ? sem.semestre + 'S' + sem.anio : ''}` : `VACACIONES${liq.id}`), filas, excluidos,
-    quincena: liq.tipo === 'Prima' ? `Prima ${sem?.nombre || liq.periodo}` : `Vacaciones en dinero ${liq.id}` }
+    quincena: liq.tipo === 'Prima' ? `Prima ${sem?.nombre || liq.periodo}` : (liq.tipo === 'Vacaciones disfrutadas' ? `Vacaciones ${liq.id}` : `Vacaciones en dinero ${liq.id}`) }
 }

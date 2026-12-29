@@ -19,7 +19,7 @@ export function verificarTodo(d) {
     if (!base) { inf.nomina.dif.push({ q: r.quincena, emp: r.empleado_id, motivo: 'empleado no existe' }); return }
     const emp = { ...base, Salario: Number(r.salario) }
     const q = M.parsearQuincena(r.quincena)
-    const input = { DiasTrabajados: r.dias, Incapacidad: r.incapacidad, OtrosAjuste: r.otros, DiasVacaciones: r.dias_vacaciones, DiasLicencia: r.dias_licencia }
+    const input = { DiasTrabajados: r.dias, Incapacidad: r.incapacidad, OtrosAjuste: r.otros, DiasVacaciones: r.dias_vacaciones, DiasLicencia: r.dias_licencia, DiasVacAnticipadas: r.dias_vac_anticipadas }
     const calc = M.calcularNominaBase(emp, input, cfg, { valor: Number(r.programado) || 0 }, M.splitIncapacidadPorTipo(r.empleado_id, q.inicio, q.fin, d.ausentismos, festivos))
     const difs = camposNb.filter(([a, b]) => Math.abs((calc[a] || 0) - (Number(r[b]) || 0)) > 0.001).map(([a, b]) => `${a}: hoja ${r[b]} / nuevo ${calc[a]}`)
     if (difs.length) inf.nomina.dif.push({ q: r.quincena, emp: r.empleado_id, nombre: r.nombre, difs }); else inf.nomina.ok++

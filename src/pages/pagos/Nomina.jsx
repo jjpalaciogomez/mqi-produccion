@@ -48,11 +48,11 @@ export default function Nomina({ config, empleados, soloLectura }) {
       const s = M.sugeridosQuincena(e, qi.inicio, qi.fin, datos.ausentismos, datos.vacaciones, festivos)
       const usarGuardado = g && !recalc
       const prog = M.programadoActivo(e.ID_Empleado, datos.programados)
-      const ent = usarGuardado ? { DiasTrabajados: Number(g.dias), Incapacidad: Number(g.incapacidad), DiasVacaciones: Number(g.dias_vacaciones), DiasLicencia: Number(g.dias_licencia) } : s
+      const ent = usarGuardado ? { DiasTrabajados: Number(g.dias), Incapacidad: Number(g.incapacidad), DiasVacaciones: Number(g.dias_vacaciones), DiasLicencia: Number(g.dias_licencia), DiasVacAnticipadas: Number(g.dias_vac_anticipadas) || 0 } : s
       const lim = M.calcularNominaBase(e, ent, cfg, null, null) // mismos topes de la hoja (nunca más de 15 días en total)
       return {
         id: e.ID_Empleado, nombre: e.Nombre, sug: s, guardado: !!g,
-        DiasTrabajados: lim.DiasTrabajados, Incapacidad: lim.Incapacidad, DiasVacaciones: lim.DiasVacaciones, DiasLicencia: lim.DiasLicencia,
+        DiasTrabajados: lim.DiasTrabajados, Incapacidad: lim.Incapacidad, DiasVacaciones: lim.DiasVacaciones, DiasLicencia: lim.DiasLicencia, DiasVacAnticipadas: lim.DiasVacAnticipadas,
         OtrosAjuste: g ? Number(g.otros) : 0, Nota: g?.nota || '',
         // Una quincena ya guardada conserva el programado con que se liquidó (las cuotas ya avanzaron)
         programado: g ? { valor: Number(g.programado) || 0, concepto: g.programado_concepto || '', idsAplicables: [] } : prog,
@@ -81,7 +81,7 @@ export default function Nomina({ config, empleados, soloLectura }) {
         return { empleado_id: f.id, nombre: emp.Nombre, salario: emp.Salario, dias: c.DiasTrabajados, incapacidad: c.Incapacidad, otros: Number(f.OtrosAjuste) || 0,
           nota: f.Nota || null, basico: c.Basico, aux_transporte: c.AuxTransporte, devengado: c.TotalDevengado, ibc: c.IBC, salud: c.Salud, pension: c.Pension,
           descuentos: c.TotalDescuentos, neto: c.NetoPagar, subsidio_incapacidad: c.SubsidioIncapacidad, programado: c.Programado,
-          programado_concepto: f.programado.concepto || null, dias_vacaciones: c.DiasVacaciones, dias_licencia: c.DiasLicencia,
+          programado_concepto: f.programado.concepto || null, dias_vacaciones: c.DiasVacaciones, dias_licencia: c.DiasLicencia, dias_vac_anticipadas: c.DiasVacAnticipadas,
           programados_ids: f.guardado ? [] : f.programado.idsAplicables }
       })
       const r = await q(sb.rpc('guardar_nomina', { p_quincena: quincena, p_q_inicio: qi.inicio, p_filas: payload }))
@@ -117,7 +117,7 @@ export default function Nomina({ config, empleados, soloLectura }) {
         <table className={'tabla tabla-pagos tabla-compacta tabla-nomina' + (soloLectura ? '' : ' tabla-click')}>
           <colgroup><col className="c-nombre" /><col className="c-dia" /><col className="c-dia" /><col className="c-dia" /><col className="c-dia" /><col className="c-otros" /><col className="c-nota" />{Array.from({ length: 9 }, (_, i) => <col key={i} />)}</colgroup>
           <thead><tr>
-            {th('nombre', 'Nombre · salario')}{th('DiasTrabajados', 'Días', { title: 'Días a remunerar (de 15)' })}{th('Incapacidad', 'Incap.', { title: 'Días de incapacidad' })}{th('DiasVacaciones', 'Vac.', { title: 'Días de vacaciones' })}{th('DiasLicencia', 'Lic.', { title: 'Días de licencia remunerada (calamidad)' })}{th('OtrosAjuste', 'Otros (+/-)')}{th('Nota', 'Nota')}
+            {th('nombre', 'Nombre · salario')}{th('DiasTrabajados', 'Días', { title: 'Días a remunerar (de 15)' })}{th('Incapacidad', 'Incap.', { title: 'Días de incapacidad' })}{th('DiasVacaciones', 'Vac.', { title: 'Días de vacaciones que se pagan en esta quincena' })}{th('DiasVacAnticipadas', 'Vac. pag.', { title: 'Días de vacaciones ya pagados por anticipado al salir (no se pagan en la quincena)' })}{th('DiasLicencia', 'Lic.', { title: 'Días de licencia remunerada (calamidad)' })}{th('OtrosAjuste', 'Otros (+/-)')}{th('Nota', 'Nota')}
             {[['Basico', 'Básico'], ['AuxTransporte', 'Aux. transp.'], ['SubsidioIncapacidad', 'Subsidio incap.'], ['Programado', <>Progra&shy;mado</>], ['TotalDevengado', <>Deven&shy;gado</>], ['Salud', 'Salud'], ['Pension', 'Pensión'], ['TotalDescuentos', <>Descuen&shy;tos</>], ['NetoPagar', 'Neto']].map(([k, t]) => th('c.' + k, t, { className: 'num' }))}
           </tr></thead>
           <tbody>
@@ -128,7 +128,7 @@ export default function Nomina({ config, empleados, soloLectura }) {
               return (
                 <tr key={f.id} onClick={() => !soloLectura && setEditar(i)} className={f.editado ? 'fila-editada' : ''} title={soloLectura ? '' : 'Clic para registrar novedades'}>
                   <td className="c-nombre-td"><b title={f.nombre}>{f.nombre}</b><div className="tenue">{pesos(e.Salario)}{notas.length > 0 && ' · ' + notas.join(' · ')}</div></td>
-                  {['DiasTrabajados', 'Incapacidad', 'DiasVacaciones', 'DiasLicencia'].map((k) => <td key={k} className="num">{Number(f[k]) || (k === 'DiasTrabajados' ? 0 : '')}</td>)}
+                  {['DiasTrabajados', 'Incapacidad', 'DiasVacaciones', 'DiasVacAnticipadas', 'DiasLicencia'].map((k) => <td key={k} className="num">{Number(f[k]) || (k === 'DiasTrabajados' ? 0 : '')}</td>)}
                   <td className="num">{Number(f.OtrosAjuste) ? m(f.OtrosAjuste) : ''}</td>
                   <td className="tenue celda-corta" title={f.Nota}>{f.Nota}</td>
                   <td className="num">{m(c.Basico)}</td><td className="num">{m(c.AuxTransporte)}</td><td className="num">{m(c.SubsidioIncapacidad)}</td>
@@ -152,12 +152,12 @@ export default function Nomina({ config, empleados, soloLectura }) {
   )
 }
 
-const CAMPOS_NOV = [['DiasTrabajados', 'Días a remunerar', 'De 15 días de la quincena'], ['Incapacidad', 'Días de incapacidad', ''], ['DiasVacaciones', 'Días de vacaciones', ''], ['DiasLicencia', 'Días de licencia remunerada', 'Calamidad']]
+const CAMPOS_NOV = [['DiasTrabajados', 'Días a remunerar', 'De 15 días de la quincena'], ['Incapacidad', 'Días de incapacidad', ''], ['DiasVacaciones', 'Días de vacaciones', 'Se pagan en esta quincena'], ['DiasVacAnticipadas', 'Vacaciones ya pagadas', 'Pagadas por anticipado al salir: no se pagan en la quincena'], ['DiasLicencia', 'Días de licencia remunerada', 'Calamidad']]
 
 function ModalNovedades({ f: inicial, emp, calcular, onAplicar, onClose }) {
-  const [d, setD] = useState({ DiasTrabajados: inicial.DiasTrabajados, Incapacidad: inicial.Incapacidad, DiasVacaciones: inicial.DiasVacaciones, DiasLicencia: inicial.DiasLicencia, OtrosAjuste: inicial.OtrosAjuste, Nota: inicial.Nota })
+  const [d, setD] = useState({ DiasTrabajados: inicial.DiasTrabajados, Incapacidad: inicial.Incapacidad, DiasVacaciones: inicial.DiasVacaciones, DiasLicencia: inicial.DiasLicencia, DiasVacAnticipadas: inicial.DiasVacAnticipadas || 0, OtrosAjuste: inicial.OtrosAjuste, Nota: inicial.Nota })
   const c = calcular({ ...inicial, ...d })
-  const sumaDias = ['DiasTrabajados', 'Incapacidad', 'DiasVacaciones', 'DiasLicencia'].reduce((a, k) => a + (Number(d[k]) || 0), 0)
+  const sumaDias = ['DiasTrabajados', 'Incapacidad', 'DiasVacaciones', 'DiasVacAnticipadas', 'DiasLicencia'].reduce((a, k) => a + (Number(d[k]) || 0), 0)
   const s = inicial.sug
   const aj = Number(d.OtrosAjuste) || 0, pg = Number(c.Programado) || 0, pc = inicial.programado.concepto ? ` (${inicial.programado.concepto})` : ''
   const dev = [['Básico', c.Basico], ['Auxilio de transporte', c.AuxTransporte], ['Subsidio de incapacidad', c.SubsidioIncapacidad], ['Otros pagos', aj > 0 ? aj : 0], ['Pago programado' + pc, pg > 0 ? pg : 0]]
@@ -166,7 +166,7 @@ function ModalNovedades({ f: inicial, emp, calcular, onAplicar, onClose }) {
     <Modal titulo={inicial.nombre} onClose={onClose} ancho={680}>
       <form onSubmit={(e) => { e.preventDefault(); onAplicar(d) }}>
         <p className="tenue" style={{ marginTop: 0 }}>Salario {pesos(emp.Salario)} · {emp.Area || 'sin área'}{emp.TipoContrato === 'Prestación de servicios' ? ' · prestación de servicios' : ''}
-          {' '}· Sugerido por Ausentismos: {s.DiasTrabajados} días{s.Incapacidad ? `, ${s.Incapacidad} incap.` : ''}{s.DiasVacaciones ? `, ${s.DiasVacaciones} vac.` : ''}{s.DiasLicencia ? `, ${s.DiasLicencia} lic.` : ''}</p>
+          {' '}· Sugerido por Ausentismos: {s.DiasTrabajados} días{s.Incapacidad ? `, ${s.Incapacidad} incap.` : ''}{s.DiasVacaciones ? `, ${s.DiasVacaciones} vac.` : ''}{s.DiasVacAnticipadas ? `, ${s.DiasVacAnticipadas} vac. ya pagadas` : ''}{s.DiasLicencia ? `, ${s.DiasLicencia} lic.` : ''}</p>
         <div className="fila-form">
           {CAMPOS_NOV.map(([k, t, ay]) => <label key={k} title={ay}>{t}<input type="number" min="0" max="15" step="0.5" value={d[k]} onChange={(e) => setD({ ...d, [k]: e.target.value })} style={{ width: 110 }} /></label>)}
         </div>

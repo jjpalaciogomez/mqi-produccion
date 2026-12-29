@@ -10,7 +10,8 @@ import { ModalBanco } from './HorasExtra.jsx'
 
 const TONO = { Liquidada: 'warn', Pagada: 'ok', Anulada: 'muted' }
 export const EstadoLiq = ({ e }) => <Badge tone={TONO[e] || 'muted'}>{e}</Badge>
-export const nombrePeriodo = (l) => (l.tipo === 'Prima' ? `Prima ${M.semestrePrima(l.periodo)?.nombre || l.periodo}` : `Vacaciones en dinero · ${fechaCorta(l.fecha_pago)}`)
+export const nombrePeriodo = (l) => (l.tipo === 'Prima' ? `Prima ${M.semestrePrima(l.periodo)?.nombre || l.periodo}`
+  : l.tipo === 'Vacaciones disfrutadas' ? `Vacaciones (pago al salir) · ${fechaCorta(l.fecha_pago)}` : `Vacaciones en dinero · ${fechaCorta(l.fecha_pago)}`)
 
 // Lista de liquidaciones de un tipo
 export function HistorialLiquidaciones({ liqs, detalle, empPorId, cfg, soloLectura, recargar, titulo }) {
@@ -41,8 +42,11 @@ export function DetalleLiquidacion({ liq, filas, empPorId, cfg, soloLectura, rec
   const [anulando, setAnulando] = useState(false)
   const [motivo, setMotivo] = useState('')
   const esPrima = liq.tipo === 'Prima'
+  const esDisf = liq.tipo === 'Vacaciones disfrutadas'
   const accion = async (fn) => { setError(''); try { await fn(); recargar() } catch (e) { setError(e.message) } }
-  const excel = () => descargarTabla(`${liq.id}_${esPrima ? 'Prima_' + liq.periodo : 'Vacaciones_dinero'}.xlsx`,
+  const excel = () => esDisf ? descargarTabla(`${liq.id}_Vacaciones.xlsx`, ['ID', 'Nombre', 'Desde', 'Hasta', 'Días hábiles', 'Días calendario pagados', 'Salario', 'Bruto', 'Salud', 'Pensión', 'Neto', 'Observación'],
+    filas.map((f) => [f.empleado_id, f.nombre, f.desde, f.hasta, Number(f.dias), Number(f.dias_descontados), Number(f.salario), Number(f.base), Number(f.salud), Number(f.pension), Number(f.valor), f.observacion || '']))
+    : descargarTabla(`${liq.id}_${esPrima ? 'Prima_' + liq.periodo : 'Vacaciones_dinero'}.xlsx`,
     esPrima ? ['ID', 'Nombre', 'Desde', 'Hasta', 'Días descontados', 'Días', 'Salario', 'Auxilio transporte', 'Base', 'Prima', 'Observación']
       : ['ID', 'Nombre', 'Días hábiles compensados', 'Salario', 'Valor', 'Observación'],
     filas.map((f) => (esPrima ? [f.empleado_id, f.nombre, f.desde, f.hasta, Number(f.dias_descontados), Number(f.dias), Number(f.salario), Number(f.aux_transporte), Number(f.base), Number(f.valor), f.observacion || '']
@@ -51,18 +55,29 @@ export function DetalleLiquidacion({ liq, filas, empPorId, cfg, soloLectura, rec
     <Modal titulo={`${liq.id} · ${nombrePeriodo(liq)}`} onClose={onClose} ancho={980}>
       <Aviso>{error}</Aviso>
       <p><EstadoLiq e={liq.estado} /> · Fecha de pago <b>{fechaCorta(liq.fecha_pago)}</b> · Total <b>{pesos(liq.total)}</b>{liq.nota && <span className="tenue"> · {liq.nota}</span>}</p>
-      {liq.estado === 'Anulada' && <Aviso tipo="warn">Anulada: {liq.motivo_anulacion}{!esPrima && ' Los días compensados volvieron al saldo de vacaciones.'}</Aviso>}
+      {liq.estado === 'Anulada' && <Aviso tipo="warn">Anulada: {liq.motivo_anulacion}{esDisf ? ' Los días volvieron al saldo de vacaciones y la nómina vuelve a pagar esos días.' : !esPrima && ' Los días compensados volvieron al saldo de vacaciones.'}</Aviso>}
+      {esDisf ? (
+        <div className="tabla-cont" style={{ maxHeight: 420 }}><table className="tabla tabla-pagos">
+          <thead><tr><th>Empleado</th><th>Desde</th><th>Hasta</th><th className="num">Días hábiles</th><th className="num" title="Días calendario pagados (la nómina los descuenta)">Días pagados</th><th className="num">Salario</th><th className="num">Bruto</th><th className="num">Salud</th><th className="num">Pensión</th><th className="num">Neto</th><th>Observación</th></tr></thead>
+          <tbody>{filas.map((f) => (
+            <tr key={f.id}><td><b>{f.nombre}</b></td><td>{fechaCorta(f.desde)}</td><td>{fechaCorta(f.hasta)}</td><td className="num">{num(f.dias)}</td><td className="num">{num(f.dias_descontados)}</td>
+              <td className="num">{pesos(f.salario)}</td><td className="num">{pesos(f.base)}</td><td className="num">−{pesos(f.salud)}</td><td className="num">−{pesos(f.pension)}</td>
+              <td className="num"><b>{pesos(f.valor)}</b></td><td className="tenue">{f.observacion}</td></tr>
+          ))}</tbody>
+        </table></div>
+      ) : (
       <div className="tabla-cont" style={{ maxHeight: 420 }}><table className="tabla tabla-pagos">
-        <thead><tr><th>Empleado</th>{esPrima && <><th>Desde</th><th>Hasta</th><th className="num">Días desc.</th></>}<th className="num">{esPrima ? 'Días' : 'Días hábiles'}</th>
-          <th className="num">Salario</th>{esPrima && <><th className="num">Aux. transporte</th><th className="num">Base</th></>}<th className="num">Valor</th><th>Observación</th></tr></thead>
-        <tbody>{filas.map((f) => (
-          <tr key={f.id}><td><b>{f.nombre}</b></td>
-            {esPrima && <><td>{fechaCorta(f.desde)}</td><td>{fechaCorta(f.hasta)}</td><td className="num">{num(f.dias_descontados)}</td></>}
-            <td className="num">{num(f.dias)}</td><td className="num">{pesos(f.salario)}</td>
-            {esPrima && <><td className="num">{pesos(f.aux_transporte)}</td><td className="num">{pesos(f.base)}</td></>}
-            <td className="num"><b>{pesos(f.valor)}</b></td><td className="tenue">{f.observacion}</td></tr>
-        ))}</tbody>
-      </table></div>
+          <thead><tr><th>Empleado</th>{esPrima && <><th>Desde</th><th>Hasta</th><th className="num">Días desc.</th></>}<th className="num">{esPrima ? 'Días' : 'Días hábiles'}</th>
+            <th className="num">Salario</th>{esPrima && <><th className="num">Aux. transporte</th><th className="num">Base</th></>}<th className="num">Valor</th><th>Observación</th></tr></thead>
+          <tbody>{filas.map((f) => (
+            <tr key={f.id}><td><b>{f.nombre}</b></td>
+              {esPrima && <><td>{fechaCorta(f.desde)}</td><td>{fechaCorta(f.hasta)}</td><td className="num">{num(f.dias_descontados)}</td></>}
+              <td className="num">{num(f.dias)}</td><td className="num">{pesos(f.salario)}</td>
+              {esPrima && <><td className="num">{pesos(f.aux_transporte)}</td><td className="num">{pesos(f.base)}</td></>}
+              <td className="num"><b>{pesos(f.valor)}</b></td><td className="tenue">{f.observacion}</td></tr>
+          ))}</tbody>
+        </table></div>
+      )}
       {anulando ? (
         <div style={{ marginTop: 12 }}>
           <label>Motivo de la anulación<input value={motivo} onChange={(e) => setMotivo(e.target.value)} style={{ width: '100%' }} autoFocus /></label>
