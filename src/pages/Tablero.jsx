@@ -58,7 +58,7 @@ export default function Tablero({ gestor, rol }) {
       const e = eval_[o.id]
       r.total++
       if (['vencida', 'no_alcanza'].includes(e?.estado)) r.mal++
-      if (['sin_programar', 'incompleta'].includes(e?.estado)) r.sinProg++
+      if (['sin_programar', 'incompleta', 'sin_pasos'].includes(e?.estado)) r.sinProg++
       r.acciones += (e?.alertas || []).filter((a) => /^Enviar|^Tercero atrasado/.test(a.texto)).length
       r.horas += (Number(o.min_std_total) || 0) - (Number(o.min_std_terminado) || 0)
     }

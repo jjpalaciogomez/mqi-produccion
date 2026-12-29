@@ -50,12 +50,14 @@ export function evaluarOP(o, ts, bs) {
   }
   const sinStd = pendPlanta.filter((t) => t.tiempo_std_unit === null || t.tiempo_std_unit === undefined).length
   if (sinStd) alertas.push({ tono: 'warn', texto: `${sinStd} ${sinStd === 1 ? 'paso sin tiempo estándar' : 'pasos sin tiempo estándar'} (faltan medidas)` })
-  if (!ts.length) alertas.push({ tono: 'warn', texto: 'Sin ítems ni pasos' })
+  if (!ts.length) alertas.push({ tono: 'warn', texto: 'Faltan los pasos: agrega los productos y rutas de los ítems' })
   if (faltan.length && bs.length) alertas.push({ tono: 'warn', texto: `Falta programar ${faltan.map(([a, v]) => `${Math.round(v / 60 * 10) / 10} h ${a.toLowerCase()}`).join(', ')}` })
 
   let estado, tono, texto
   const pendiente = pendPlanta.length + terceros.length > 0
-  if (!pendiente) { estado = 'lista'; tono = 'ok'; texto = 'Lista para entregar' }
+  // Sin pasos todavía (p. ej. recién pasada desde la cotización): no está lista, le faltan los pasos
+  if (!ts.length) { estado = 'sin_pasos'; tono = 'warn'; texto = 'Pendiente por ingresar pasos' }
+  else if (!pendiente) { estado = 'lista'; tono = 'ok'; texto = 'Lista para entregar' }
   else if (o.fecha_compromiso && o.fecha_compromiso < hoy) { estado = 'vencida'; tono = 'bad'; texto = 'Vencida' }
   else if (!bs.length && pendPlanta.length) { estado = 'sin_programar'; tono = 'warn'; texto = 'Sin programar' }
   else if (o.fecha_compromiso && fin > o.fecha_compromiso) { estado = 'no_alcanza'; tono = 'bad'; texto = `No alcanza · termina ${fmtF(fin)}` }
