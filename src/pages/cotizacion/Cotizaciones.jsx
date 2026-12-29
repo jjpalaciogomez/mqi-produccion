@@ -301,7 +301,7 @@ export function EditorCotizacion({ id, perfil }) {
         {/* ---------- Izquierda: datos del proyecto, valores, totales y acciones ---------- */}
         <aside className="cot-izq">
           <fieldset disabled={!editable} style={{ border: 0, padding: 0, margin: 0 }}>
-            <Encabezado cot={cot} set={set} base={base} cliente={cliente} />
+            <Encabezado cot={cot} set={set} base={base} cliente={cliente} editable={editable} />
             <div className="form cot-valores">
               <label>Diseño<input type="number" min={0} step="any" value={cot.diseno ?? ''} onChange={(e) => set('diseno', e.target.value)} /></label>
               <label>Transporte<input type="number" min={0} step="any" value={cot.transporte ?? ''} onChange={(e) => set('transporte', e.target.value)} /></label>
@@ -376,14 +376,14 @@ export function EditorCotizacion({ id, perfil }) {
 }
 
 // ---------- Encabezado ----------
-function Encabezado({ cot, set, base, cliente }) {
+function Encabezado({ cot, set, base, cliente, editable }) {
   const [buscar, setBuscar] = useState('')
   const pal = sinTildes(buscar).split(/\s+/).filter(Boolean)
   const lista = pal.length ? base.terceros.filter((t) => t.activo && t.es_cliente && pal.every((p) => sinTildes(`${t.nombre} ${t.nombre_comercial || ''} ${t.documento || ''}`).includes(p))).slice(0, 8) : []
   return (
     <div className="form cot-enc">
       <label>Cliente
-        {cliente ? <span className="cot-cliente"><b>{cliente.nombre}</b> <span className="tenue pequeño">{cliente.documento}</span> {!cot.anterior && <button type="button" className="btn-link" onClick={() => set('tercero_id', null)}>Cambiar</button>}</span>
+        {cliente ? <span className="cot-cliente"><b>{cliente.nombre}</b> <span className="tenue pequeño">{cliente.documento}</span> {editable && <button type="button" className="btn-link" onClick={() => set('tercero_id', null)}>Cambiar</button>}</span>
           : cot.anterior ? <span className="cot-cliente">{cot.cliente_texto || '—'}</span>
           : <input value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Escribe para buscar el cliente…" />}
       </label>
