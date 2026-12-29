@@ -608,6 +608,7 @@ function PasarAOP({ cot, calc, base, onClose }) {
   const [fecha, setFecha] = useState('')
   const [ot, setOt] = useState('')
   const [ots, setOts] = useState([])
+  const [buscaOt, setBuscaOt] = useState('')
   const [num, setNum] = useState(null)
   const [error, setError] = useState('')
   const [enviando, setEnviando] = useState(false)
@@ -635,12 +636,15 @@ function PasarAOP({ cot, calc, base, onClose }) {
         <div className="fila2">
           <label>Fecha de compromiso *<input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} required /></label>
           <label>OT de Diseño (opcional)
-            <select value={ot} onChange={(e) => setOt(e.target.value)}>
-              <option value="">Sin OT</option>
-              {ots.map((o) => <option key={o.numero} value={o.numero}>{o.numero} · {o.cliente} – {o.proyecto}</option>)}
-            </select>
+            {ot ? <span className="cot-cliente"><b>{ot}</b> <span className="tenue pequeño">{(() => { const o = ots.find((x) => x.numero === ot); return o ? `${o.cliente} – ${o.proyecto}` : '' })()}</span> <button type="button" className="btn-link" onClick={() => { setOt(''); setBuscaOt('') }}>Quitar</button></span>
+              : <input value={buscaOt} onChange={(e) => setBuscaOt(e.target.value)} placeholder="Escribe número, cliente o proyecto…" />}
           </label>
         </div>
+        {!ot && buscaOt.trim() && (() => {
+          const pal = sinTildes(buscaOt).split(/\s+/).filter(Boolean)
+          const lista = ots.filter((o) => pal.every((p) => sinTildes(`${o.numero} ${o.cliente} ${o.proyecto}`).includes(p))).slice(0, 8)
+          return <ul className="lista-simple cot-sugerencias">{lista.length ? lista.map((o) => <li key={o.numero}><button type="button" className="btn-link" onClick={() => setOt(o.numero)}><b>{o.numero}</b> · {o.cliente} – {o.proyecto}</button> <span className="tenue pequeño">{o.estado}</span></li>) : <li className="tenue">Ninguna OT abierta coincide.</li>}</ul>
+        })()}
         <p className="tenue pequeño">{ot ? 'La OP queda unida a la OT y nace «En diseño»: el diseñador hace la documentación técnica y el Administrador la libera a planta.' : 'Sin OT, la OP queda en borrador para que el planeador le agregue los productos y las rutas.'}</p>
         <table className="tabla tabla-compacta">
           <thead><tr><th>Pasa a la OP</th><th className="num"></th></tr></thead>
