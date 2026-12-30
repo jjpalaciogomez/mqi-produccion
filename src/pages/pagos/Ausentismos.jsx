@@ -16,7 +16,7 @@ export default function Ausentismos({ config, empleados, soloLectura }) {
   const { festivos } = config
   const [datos, setDatos] = useState(null)
   const hoy = hoyCO()
-  const [f, setF] = useState({ empleado_id: '', tipo: 'Incapacidad', fecha_inicio: hoy, fecha_fin: hoy, observacion: '' })
+  const [f, setF] = useState({ empleado_id: '', tipo: 'Incapacidad', fecha_inicio: hoy, fecha_fin: hoy, observacion: '', pagadas: false })
   const [filtro, setFiltro] = useState(() => opcionesQuincena().actual)
   const [error, setError] = useState(''), [ok, setOk] = useState('')
   const [nuevo, setNuevo] = useState(false)
@@ -40,10 +40,16 @@ export default function Ausentismos({ config, empleados, soloLectura }) {
       if (f.fecha_fin < f.fecha_inicio) throw new Error('La fecha de fin no puede ser anterior a la de inicio.')
       if (dias <= 0) throw new Error('Ese rango no tiene ningún día hábil (¿son puros domingos/festivos?).')
       await q(sb.from('ausentismos').insert({ id: siguienteId(datos.aus.map((a) => a.id), 'AU'), empleado_id: emp.id, nombre: emp.nombre, tipo: f.tipo,
-        fecha_inicio: f.fecha_inicio, fecha_fin: f.fecha_fin, dias_habiles: dias, observacion: f.observacion || null, estado: 'Activo', fecha_registro: ahoraTexto() }))
+        fecha_inicio: f.fecha_inicio, fecha_fin: f.fecha_fin, dias_habiles: dias, observacion: f.observacion || null, estado: 'Activo', fecha_registro: ahoraTexto(), pagadas_al_salir: f.tipo === 'Vacaciones' && f.pagadas }))
       setOk(`Registrado: ${f.tipo} de ${emp.nombre} (${dias} día${dias === 1 ? '' : 's'}).`)
-      setF({ ...f, empleado_id: '', observacion: '' }); setNuevo(false); cargar()
+      setF({ ...f, empleado_id: '', observacion: '', pagadas: false }); setNuevo(false); cargar()
     } catch (err) { setError(err.message) }
+  }
+  const marcarPagadas = async (a) => {
+    const v = !a.pagadas_al_salir
+    if (!window.confirm(v ? `¿Marcar las vacaciones de ${a.nombre} como YA PAGADAS AL SALIR? La nómina dejará de pagar esos días (sin básico, auxilio ni aportes).`
+      : `¿Quitar la marca? La nómina volverá a pagar esas vacaciones dentro de la quincena.`)) return
+    try { await q(sb.from(a.origen === 'vac' ? 'vacaciones' : 'ausentismos').update({ pagadas_al_salir: v }).eq('id', a.id)); cargar() } catch (e) { setError(e.message) }
   }
   const eliminar = async (a) => {
     if (!window.confirm(`¿Eliminar ${a.tipo} de ${a.nombre} (${fechaCorta(a.fecha_inicio)} a ${fechaCorta(a.fecha_fin)})? No se puede deshacer.`)) return
@@ -76,8 +82,9 @@ export default function Ausentismos({ config, empleados, soloLectura }) {
           <label>Hasta<input type="date" value={f.fecha_fin} onChange={(e) => setF({ ...f, fecha_fin: e.target.value })} /></label>
           <label>Observación<input value={f.observacion} onChange={(e) => setF({ ...f, observacion: e.target.value })} /></label>
         </div>
+        {f.tipo === 'Vacaciones' && <label className="check"><input type="checkbox" checked={f.pagadas} onChange={(e) => setF({ ...f, pagadas: e.target.checked })} /> Ya se pagaron al salir (por fuera del programa): la nómina no paga estos días</label>}
         <p className="tenue">{dias} {M.AUS_TIPOS_INCAPACIDAD.includes(f.tipo) ? 'días calendario' : 'días hábiles (sin domingos ni festivos)'}.
-          {' '}{M.AUS_TIPOS_INCAPACIDAD.includes(f.tipo) ? 'Pasa a Nómina como días de incapacidad.' : M.AUS_TIPOS_NO_REMUNERADOS.includes(f.tipo) ? 'Se descuenta de los días a remunerar.' : f.tipo === 'Calamidad' ? 'Licencia remunerada al 100 %, sin auxilio de transporte.' : 'Pasa a Nómina como días de vacaciones.'}</p>
+          {' '}{M.AUS_TIPOS_INCAPACIDAD.includes(f.tipo) ? 'Pasa a Nómina como días de incapacidad.' : M.AUS_TIPOS_NO_REMUNERADOS.includes(f.tipo) ? 'Se descuenta de los días a remunerar.' : f.tipo === 'Calamidad' ? 'Licencia remunerada al 100 %, sin auxilio de transporte.' : f.pagadas ? 'La nómina descuenta estos días como vacaciones ya pagadas.' : 'Pasa a Nómina como días de vacaciones (se pagan en la quincena). Lo normal es liquidarlas al salir en Vacaciones → «Liquidar salida a vacaciones».'}</p>
         <Aviso>{error}</Aviso>
         <div className="acciones"><button type="button" className="btn btn-sec" onClick={() => setNuevo(false)}>Cancelar</button><button className="btn btn-ok">Registrar</button></div>
       </form>
@@ -93,7 +100,7 @@ export default function Ausentismos({ config, empleados, soloLectura }) {
       <div className="tabla-cont"><table className="tabla tabla-pagos">
         <thead><tr>{th('id', 'ID')}{th('nombre', 'Empleado')}{th('tipo', 'Tipo')}{th('fecha_inicio', 'Fecha inicio')}{th('fecha_fin', 'Fecha fin')}{th('dias_habiles', 'Días (total)', { className: 'num' })}{qi && th('_q', 'Días en esta quincena', { className: 'num' })}{th('observacion', 'Observación')}<th></th></tr></thead>
         <tbody>{ordenar(lista, (a, k) => (k === '_q' ? diasQ(a) : k === 'dias_habiles' ? Number(a.dias_habiles) : a[k])).map((a) => (
-          <tr key={a.origen + a.id}><td className="tenue">{a.id}</td><td>{a.nombre}</td><td>{a.tipo}</td><td>{fechaCorta(a.fecha_inicio)}</td><td>{fechaCorta(a.fecha_fin)}</td>
+          <tr key={a.origen + a.id}><td className="tenue">{a.id}</td><td>{a.nombre}</td><td>{a.tipo}{a.tipo === 'Vacaciones' && !a.liquidacion_id && <div>{a.pagadas_al_salir ? <span className="tenue">Ya pagadas al salir</span> : <span className="tenue">Se pagan en la quincena</span>}{!soloLectura && <> · <button className="btn-link" onClick={() => marcarPagadas(a)}>{a.pagadas_al_salir ? 'Quitar marca' : 'Marcar ya pagadas'}</button></>}</div>}{a.liquidacion_id && <div className="tenue">Liquidadas al salir ({a.liquidacion_id})</div>}</td><td>{fechaCorta(a.fecha_inicio)}</td><td>{fechaCorta(a.fecha_fin)}</td>
             <td className="num">{Number(a.dias_habiles)}</td>{qi && <td className="num">{diasQ(a)}</td>}<td className="tenue">{a.observacion}</td><td>{!soloLectura && <button className="btn-link peligro" onClick={() => eliminar(a)}>Eliminar</button>}</td></tr>
         ))}</tbody>
       </table></div>
