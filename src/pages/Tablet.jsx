@@ -7,6 +7,7 @@ import { DIF_NOMBRE, calcMaquina, textoMedidas, unidadProc } from '../estandar.j
 import { BarraFechas, hoyCO, lunesDe, sumarDias, useProgramacion } from './Programacion.jsx'
 import { jornadaMin } from '../planificador.js'
 import { DocsTablet } from './diseno/OrdenesOP.jsx'
+import PedirMateriales from './op/MaterialesTablet.jsx'
 
 // Pantalla de la tablet de un área. Muestra las tareas de su área y de Pintura
 // (Pintura no tiene tablet propia). El operario toca su nombre y escribe cuánto trabajó.
@@ -157,7 +158,10 @@ export default function Tablet({ perfil }) {
         <section>
           <div className="tablet-tit">
             <h2 className="tablet-h2">OP {op.numero} · {op.proyecto}<span className="tablet-cliente">{op.cliente}</span></h2>
-            <button className="btn btn-grande btn-sec" onClick={() => setAccion({ tipo: 'elegir', op })}>Registrar un proceso de todo el proyecto</button>
+            <span className="tablet-tit-botones">
+              <button className="btn btn-grande" onClick={() => setAccion({ tipo: 'materiales', op })}>Pedir materiales</button>
+              <button className="btn btn-grande btn-sec" onClick={() => setAccion({ tipo: 'elegir', op })}>Registrar un proceso de todo el proyecto</button>
+            </span>
           </div>
           <p className="tenue">Elige el ítem en el que trabajaste.</p>
           <div className="tarjetas">
@@ -191,7 +195,11 @@ export default function Tablet({ perfil }) {
         <FlujoMaquina accion={accion} maquina={maquinas[accion.proceso]} personas={personas} onClose={() => setAccion(null)}
           onHecho={(texto) => { setAccion(null); setMsg(texto); cargar() }} />
       )}
-      {accion && !['elegir', 'maquina'].includes(accion.tipo) && (
+      {accion?.tipo === 'materiales' && (
+        <PedirMateriales op={accion.op} areas={areas} personas={personas} onClose={() => setAccion(null)}
+          onHecho={(texto) => { setAccion(null); setMsg(texto) }} />
+      )}
+      {accion && !['elegir', 'maquina', 'materiales'].includes(accion.tipo) && (
         <FlujoRegistro accion={accion} personas={personas} motivos={motivos}
           onClose={() => setAccion(null)}
           onHecho={(texto) => { setAccion(null); setMsg(texto); cargar() }} />
