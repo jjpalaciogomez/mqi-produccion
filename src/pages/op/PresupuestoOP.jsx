@@ -17,9 +17,11 @@ export function usePresupuesto(ordenId) {
       q(sb.from('op_materiales_autorizados').select('*').eq('orden_id', ordenId).order('item_numero', { nullsFirst: false }).order('area').order('nombre')),
       q(sb.from('ordenes').select('cotizacion_id').eq('id', ordenId).maybeSingle()),
       q(sb.from('areas').select('codigo, nombre')),
-    ]).then(async ([horas, mats, o, areas]) => {
+      q(sb.from('inv_solicitud_lineas').select('*').eq('orden_id', ordenId).order('creado')),
+      q(sb.from('inv_movimientos').select('material_id, tipo, cantidad, costo_unitario').eq('orden_id', ordenId).in('tipo', ['salida', 'devolucion'])),
+    ]).then(async ([horas, mats, o, areas, lineas, movs]) => {
       const cot = o?.cotizacion_id ? await q(sb.from('cotizaciones').select('id, numero, version').eq('id', o.cotizacion_id).maybeSingle()).catch(() => null) : null
-      setD({ horas, mats, cot, areas: Object.fromEntries(areas.map((a) => [a.codigo, a.nombre])) })
+      setD({ horas, mats, cot, lineas, movs, areas: Object.fromEntries(areas.map((a) => [a.codigo, a.nombre])) })
     }).catch((e) => setError(e.message))
   }, [ordenId])
   return { d, error }
@@ -34,6 +36,15 @@ export default function PresupuestoOP({ orden, items }) {
   const nom = (c) => d.areas[c] || (c === 'INSTALACION' ? 'Instalación' : c)
   if (!d.horas.length && !d.mats.length) return <div className="vacio">Esta OP no tiene presupuesto: no salió de una cotización (las OP creadas antes del paso de cotización a OP no lo tienen).</div>
   const ver = area || areasConDatos[0]
+  // Entregado por el almacén contra solicitudes de la tablet (área, ítem, material; incluye adicionales aprobados)
+  const entregadoDe = (m) => d.lineas.filter((l) => l.area === m.area && (l.item_numero ?? null) === (m.item_numero ?? null) && l.material_id === m.material_id)
+    .reduce((s2, l) => s2 + Number(l.entregada || 0), 0)
+  const adic = d.lineas.filter((l) => l.adicional)
+  const costoError = adic.filter((l) => l.aprobacion === 'aprobada').reduce((s2, l) => s2 + Number(l.cantidad) * Number(l.costo_unitario || 0), 0)
+  const neto = {}
+  d.movs.forEach((x) => { const k = x.material_id; const v = -Number(x.cantidad) * Number(x.costo_unitario || 0); neto[k] = (neto[k] || 0) + v })
+  const costoReal = Object.values(neto).reduce((a, b) => a + b, 0)
+  const costoCot = d.mats.filter((m) => m.origen !== 'adicional').reduce((s2, m) => s2 + Number(m.cantidad) * Number(m.costo_unitario || 0), 0)
   const matsArea = d.mats.filter((m) => m.area === ver)
   const porItem = {}
   matsArea.forEach((m) => { const k = m.item_numero ?? 'inst'; (porItem[k] = porItem[k] || []).push(m) })
@@ -59,11 +70,27 @@ export default function PresupuestoOP({ orden, items }) {
         <div key={k} style={{ marginBottom: 10 }}>
           <b>{k === 'inst' ? 'Instalación' : `Ítem ${k}`}</b> <span className="tenue pequeño">{ms[0].item_descripcion}</span>
           <table className="tabla tabla-compacta">
-            <thead><tr><th>Material</th><th>Unidad</th><th className="num">Cantidad autorizada</th><th className="num">Costo cotizado</th></tr></thead>
-            <tbody>{ms.map((m) => <tr key={m.id}><td><span className="tenue pequeño">{m.codigo}</span> {m.nombre}</td><td>{m.unidad}</td><td className="num">{num(m.cantidad, 3)}</td><td className="num">${num(m.costo_unitario, 0)}</td></tr>)}</tbody>
+            <thead><tr><th>Material</th><th>Unidad</th><th className="num">Cantidad autorizada</th><th className="num">Costo cotizado</th><th className="num">Entregado</th></tr></thead>
+            <tbody>{ms.map((m) => <tr key={m.id}><td><span className="tenue pequeño">{m.codigo}</span> {m.nombre}{m.origen === 'adicional' && <span className="badge badge-warn" style={{ marginLeft: 6 }}>adicional</span>}</td><td>{m.unidad}</td><td className="num">{num(m.cantidad, 3)}</td><td className="num">${num(m.costo_unitario, 0)}</td>
+              <td className="num">{m.origen === 'adicional' ? '' : num(entregadoDe(m), 3)}</td></tr>)}</tbody>
           </table>
         </div>
       ))}
+
+      <h3 style={{ marginTop: 18 }}>Material real y adicionales</h3>
+      <table className="tabla tabla-compacta" style={{ maxWidth: 560 }}>
+        <tbody>
+          <tr><td>Material cotizado (autorizado)</td><td className="num">${num(costoCot, 0)}</td></tr>
+          <tr><td>Material entregado a la OP (salidas − devoluciones, a costo promedio)</td><td className="num">${num(costoReal, 0)}</td></tr>
+          <tr><td><b>Costo de error de cotización</b> (adicionales aprobados)</td><td className="num"><b>${num(costoError, 0)}</b></td></tr>
+        </tbody>
+      </table>
+      {adic.length > 0 && <table className="tabla tabla-compacta" style={{ marginTop: 8 }}>
+        <thead><tr><th>Fecha</th><th>Área · ítem</th><th>Material</th><th className="num">Cantidad</th><th className="num">Costo</th><th>Motivo</th><th>Estado</th></tr></thead>
+        <tbody>{adic.map((l) => <tr key={l.id}><td>{new Date(l.creado).toLocaleDateString('es-CO')}</td><td>{nom(l.area)} · {l.item_numero == null ? 'instalación' : 'ítem ' + l.item_numero}</td>
+          <td>{l.nombre}</td><td className="num">{num(l.cantidad, 3)} {l.unidad}</td><td className="num">${num(Number(l.cantidad) * Number(l.costo_unitario || 0), 0)}</td><td>{l.motivo}</td>
+          <td>{l.aprobacion === 'aprobada' ? 'Aprobado' : l.aprobacion === 'rechazada' ? 'Rechazado' : 'Por aprobar'}</td></tr>)}</tbody>
+      </table>}
     </div>
   )
 }
