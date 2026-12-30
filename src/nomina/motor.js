@@ -416,6 +416,7 @@ export function diasAusentismoEnQuincena(idEmp, tipos, qIni, qFin, ausentismos, 
   const cal = []
   ausentismos.forEach((a) => {
     if (a.empleado_id !== idEmp || a.estado !== 'Activo' || !tipos.includes(a.tipo)) return
+    if (a.tipo === 'Vacaciones' && a.pagadas_al_salir) return // ya pagadas al salir: la nómina las descuenta (diasVacAnticipadasEnQuincena)
     const inicio = a.fecha_inicio, fin = a.fecha_fin
     if (!inicio || !fin || fin < qIni || inicio > qFin) return
     if (esIncap) { diasCalendarioComercialEnQuincena(inicio, fin, qIni, qFin, cal); return }
@@ -427,7 +428,7 @@ export function diasVacacionesEnQuincena(idEmp, qIni, qFin, vacaciones, festivos
   let dias = 0
   vacaciones.forEach((v) => {
     if (v.empleado_id !== idEmp || v.estado !== 'Activo' || (v.tipo || 'Periodo') !== 'Periodo') return
-    if (v.liquidacion_id) return // pagadas por anticipado: la nómina las descuenta (diasVacAnticipadasEnQuincena)
+    if (v.liquidacion_id || v.pagadas_al_salir) return // pagadas por anticipado: la nómina las descuenta (diasVacAnticipadasEnQuincena)
     if (!v.fecha_inicio || !v.fecha_fin) return
     const desde = v.fecha_inicio > qIni ? v.fecha_inicio : qIni
     const hasta = v.fecha_fin < qFin ? v.fecha_fin : qFin
@@ -438,12 +439,20 @@ export function diasVacacionesEnQuincena(idEmp, qIni, qFin, vacaciones, festivos
 }
 // Vacaciones pagadas por anticipado (liquidación «Vacaciones disfrutadas»): días calendario (comerciales, de 15)
 // que caen en la quincena. La nómina no los paga (ni básico ni auxilio): ya se pagaron al salir.
-export function diasVacAnticipadasEnQuincena(idEmp, qIni, qFin, vacaciones) {
+// También las registradas en Ausentismos/Vacaciones marcadas «ya pagadas al salir» (pagadas por fuera del programa).
+export function diasVacAnticipadasEnQuincena(idEmp, qIni, qFin, vacaciones, ausentismos = []) {
   const cal = []
-  vacaciones.forEach((v) => {
-    if (v.empleado_id !== idEmp || v.estado !== 'Activo' || (v.tipo || 'Periodo') !== 'Periodo' || !v.liquidacion_id) return
+  const sumar = (v) => {
     if (!v.fecha_inicio || !v.fecha_fin || v.fecha_fin < qIni || v.fecha_inicio > qFin) return
     diasCalendarioComercialEnQuincena(v.fecha_inicio, v.fecha_fin, qIni, qFin, cal)
+  }
+  vacaciones.forEach((v) => {
+    if (v.empleado_id !== idEmp || v.estado !== 'Activo' || (v.tipo || 'Periodo') !== 'Periodo' || !(v.liquidacion_id || v.pagadas_al_salir)) return
+    sumar(v)
+  })
+  ausentismos.forEach((a) => {
+    if (a.empleado_id !== idEmp || a.estado !== 'Activo' || a.tipo !== 'Vacaciones' || !a.pagadas_al_salir) return
+    sumar(a)
   })
   return Math.min(15, cal.length)
 }
@@ -583,7 +592,7 @@ export function sugeridosQuincena(emp, qIni, qFin, ausentismos, vacaciones, fest
     DiasVacaciones: diasVacacionesEnQuincena(emp.ID_Empleado, qIni, qFin, vacaciones, festivos)
       + diasAusentismoEnQuincena(emp.ID_Empleado, ['Vacaciones'], qIni, qFin, ausentismos, festivos),
     DiasLicencia: diasAusentismoEnQuincena(emp.ID_Empleado, AUS_TIPOS_LICENCIA_REMUNERADA, qIni, qFin, ausentismos, festivos),
-    DiasVacAnticipadas: diasVacAnticipadasEnQuincena(emp.ID_Empleado, qIni, qFin, vacaciones),
+    DiasVacAnticipadas: diasVacAnticipadasEnQuincena(emp.ID_Empleado, qIni, qFin, vacaciones, ausentismos),
   }
 }
 
