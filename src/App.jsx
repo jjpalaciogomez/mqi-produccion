@@ -69,6 +69,7 @@ const VISTAS = [
   ['admin|', 'Administrador'], ['consulta|', 'Consulta'],
   ['tablet|METAL', 'Tablet Metal'], ['tablet|MADERA', 'Tablet Madera'],
   ['tablet|ACRILICO', 'Tablet Acrílico'], ['tablet|GRAN FORMATO', 'Tablet Gran Formato'],
+  ['tablet|PINTURA', 'Tablet Pintura'], ['tablet|INSTALACION', 'Tablet Instalación (registra el Administrador)'],
   ['logistica|', 'Pide vueltas (logística)'], ['conductor|', 'Conductor'],
   ['rrhh|', 'Recursos Humanos'], ['contabilidad|', 'Contabilidad'], ['litografia|', 'Litografía (jornada)'], ['almacenista|', 'Almacenista'],
 ]
