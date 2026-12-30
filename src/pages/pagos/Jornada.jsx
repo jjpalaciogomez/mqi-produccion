@@ -327,7 +327,7 @@ function RegistroJornada({ grupo, config, gestor }) {
                   return (
                     <tr key={f.id} className={!normal ? 'fila-tenue' : ''}>
                       <td className="j-nombre-td" title={`${f.nombre} · ${f.area}`}><b>{f.nombre}</b></td>{!dos && <td className="tenue">{f.area}</td>}
-                      <td><select value={f.estado} onChange={(e) => cambiar(i, 'estado', e.target.value)}>
+                      <td><select data-sin-busqueda value={f.estado} onChange={(e) => cambiar(i, 'estado', e.target.value)}>
                         {[...new Set([...ESTADOS, ...(industrial ? [M.ESTADO_DESCANSO_NOCTURNO, M.ESTADO_EXTRA_TODO] : []), f.estado])].map((o) => <option key={o}>{o}</option>)}
                       </select>{f.ausencia && <div className="seg-h" title="Registrado en Ausentismos / Vacaciones">{f.ausencia === 'Vacaciones' ? 'En vacaciones' : 'Ausentismo: ' + f.ausencia}</div>}</td>
                       <td><input className={'hora' + (malE ? ' mal' : '')} value={f.entrada} disabled={!normal} onChange={(e) => cambiar(i, 'entrada', e.target.value.trim())} /></td>
