@@ -93,7 +93,7 @@ begin
   if not found then raise exception 'OP no encontrada.'; end if;
   if o.cotizacion_id is null then raise exception 'La OP % no viene de una cotización: pide el material directamente al almacén.', o.numero; end if;
   if nullif(trim(p_area), '') is null then raise exception 'Falta el área.'; end if;
-  if v_rol = 'tablet' and v_area_tab is not null and p_area not in (v_area_tab, 'PINTURA', 'INSTALACION') then
+  if v_rol = 'tablet' and v_area_tab is not null and p_area <> v_area_tab then
     raise exception 'Esta tablet no puede pedir material para %.', p_area; end if;
   select id, nombre into per from personas where id = p_persona;
   if not found then raise exception 'Toca tu nombre antes de pedir.'; end if;
@@ -209,7 +209,7 @@ begin
   select * into l from inv_solicitud_lineas where id = p_linea for update;
   if not found then raise exception 'Línea no encontrada.'; end if;
   if coalesce(v_rol, '') not in ('tablet','admin','direccion','almacenista') then raise exception 'Sin permiso.'; end if;
-  if v_rol = 'tablet' and v_area is not null and l.area not in (v_area, 'PINTURA', 'INSTALACION') then raise exception 'Es de otra área.'; end if;
+  if v_rol = 'tablet' and v_area is not null and l.area <> v_area then raise exception 'Es de otra área.'; end if;
   if l.estado <> 'pendiente' then raise exception 'Ya no está pendiente.'; end if;
   if l.entregada > 0 then
     update inv_solicitud_lineas set estado = 'cerrada' where id = p_linea;  -- lo entregado queda; lo que falta ya no se entrega
