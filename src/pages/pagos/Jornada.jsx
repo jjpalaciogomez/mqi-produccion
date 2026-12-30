@@ -6,7 +6,10 @@ import * as M from '../../nomina/motor.js'
 import { hoyCO, fechaCorta, num } from '../../nomina/datos.js'
 import { Saldos } from './HorasExtra.jsx'
 
-const ESTADOS = ['Normal', 'Incapacitado', 'No asistió', 'Vacaciones', M.ESTADO_DEBE_TODO]
+const ESTADOS = ['Normal', 'Incapacitado', 'Accidente de trabajo', 'No asistió', 'Vacaciones', 'Permiso', 'Calamidad', M.ESTADO_DEBE_TODO]
+// Desde esta fecha la jornada toma sola el estado de quien tiene un ausentismo o vacaciones registrados
+const DESDE_AUSENCIAS = '2026-12-30'
+const ESTADO_POR_AUSENTISMO = { 'Incapacidad': 'Incapacitado', 'Accidente de trabajo': 'Accidente de trabajo', 'Ausentismo sin justa causa': 'No asistió', 'Permiso': 'Permiso', 'Calamidad': 'Calamidad', 'Vacaciones': 'Vacaciones' }
 const C = M.CATEGORIAS
 const NOMBRES_HE = { HED: 'Extra diurna', HEN: 'Extra nocturna', RN: 'Recargo nocturno', HDF: 'Dominical/festiva diurna', HNDF: 'Dominical/festiva nocturna', HEDF: 'Extra dominical/festiva diurna', HENF: 'Extra dominical/festiva nocturna' }
 
@@ -136,13 +139,15 @@ function RegistroJornada({ grupo, config, gestor }) {
     const cfg = cfgRef.current, festivos = festRef.current
     try {
       const desde = M.fechaISOMasDias(M.viernesDeSemana(hoyCO()), -7)
-      const [ps, reg, fechas, borr, borrs] = await Promise.all([
+      const [ps, reg, fechas, borr, borrs, aus] = await Promise.all([
         q(sb.rpc('empleados_jornada', { p_grupo: grupo })),
         q(sb.from('jornadas').select('*').eq('grupo', grupo).eq('fecha', fecha)),
         q(sb.from('jornadas').select('fecha').eq('grupo', grupo).gte('fecha', desde)),
         q(sb.from('jornadas_borrador').select('*').eq('grupo', grupo).eq('fecha', fecha).maybeSingle()),
         q(sb.from('jornadas_borrador').select('fecha').eq('grupo', grupo).gte('fecha', desde)),
+        fecha >= DESDE_AUSENCIAS ? q(sb.rpc('ausencias_jornada', { p_grupo: grupo, p_fecha: fecha })) : Promise.resolve([]),
       ])
+      const ausDe = Object.fromEntries((aus || []).map((a) => [a.empleado_id, a.tipo]))
       setConAvance(borrs.map((b) => b.fecha))
       if (sucioRef.current && !inicial) return // hay cambios sin guardar en pantalla: no se pisan
       const lista = [...ps].sort((a, b) => (a.nombre || '').localeCompare(b.nombre || '', 'es'))
@@ -157,13 +162,19 @@ function RegistroJornada({ grupo, config, gestor }) {
       setBorrador(avance ? borr.actualizado : null)
       setGuardadas([...new Set(fechas.map((f) => f.fecha))])
       setFilas(lista.map((p) => {
-        if (avance && avance[p.id]) return { ...avance[p.id], nombre: p.nombre, area: p.area || '' }
+        const ausencia = ausDe[p.id] || ''
+        if (avance && avance[p.id]) {
+          const a = { ...avance[p.id], nombre: p.nombre, area: p.area || '', ausencia }
+          // Avance guardado antes de registrar el ausentismo: si aún no tiene salida, toma el estado del ausentismo
+          if (ausencia && (a.estado || 'Normal') === 'Normal' && !a.salida) Object.assign(a, { estado: ESTADO_POR_AUSENTISMO[ausencia] || 'No asistió', entrada: '', segEntrada: '', segSalida: '' })
+          return a
+        }
         const r = prev[p.id]
-        const estado = r ? r.estado || 'Normal' : 'Normal'
+        const estado = r ? r.estado || 'Normal' : (ausencia ? ESTADO_POR_AUSENTISMO[ausencia] || 'No asistió' : 'Normal')
         const normal = M.conHoras(estado)
         return {
-          id: p.id, nombre: p.nombre, area: p.area || '', estado,
-          entrada: r ? (normal ? M.normalizarHora(r.entrada || '') : '') : (lab ? cfg.inicioJornadaNormal || '07:00' : ''),
+          id: p.id, nombre: p.nombre, area: p.area || '', estado, ausencia,
+          entrada: r ? (normal ? M.normalizarHora(r.entrada || '') : '') : (lab && normal ? cfg.inicioJornadaNormal || '07:00' : ''),
           salida: r && normal ? M.normalizarHora(r.salida || '') : '',
           observacion: r?.observacion || '',
           segEntrada: r && (estado === 'Normal' || estado === M.ESTADO_DESCANSO_NOCTURNO) ? M.normalizarHora(r.seg_entrada || '') : '',
@@ -317,8 +328,8 @@ function RegistroJornada({ grupo, config, gestor }) {
                     <tr key={f.id} className={!normal ? 'fila-tenue' : ''}>
                       <td className="j-nombre-td" title={`${f.nombre} · ${f.area}`}><b>{f.nombre}</b></td>{!dos && <td className="tenue">{f.area}</td>}
                       <td><select value={f.estado} onChange={(e) => cambiar(i, 'estado', e.target.value)}>
-                        {[...ESTADOS, ...(industrial ? [M.ESTADO_DESCANSO_NOCTURNO, M.ESTADO_EXTRA_TODO] : [])].map((o) => <option key={o}>{o}</option>)}
-                      </select></td>
+                        {[...new Set([...ESTADOS, ...(industrial ? [M.ESTADO_DESCANSO_NOCTURNO, M.ESTADO_EXTRA_TODO] : []), f.estado])].map((o) => <option key={o}>{o}</option>)}
+                      </select>{f.ausencia && <div className="seg-h" title="Registrado en Ausentismos / Vacaciones">{f.ausencia === 'Vacaciones' ? 'En vacaciones' : 'Ausentismo: ' + f.ausencia}</div>}</td>
                       <td><input className={'hora' + (malE ? ' mal' : '')} value={f.entrada} disabled={!normal} onChange={(e) => cambiar(i, 'entrada', e.target.value.trim())} /></td>
                       <td><input className={'hora' + (malS ? ' mal' : '')} value={f.salida} disabled={!normal} onChange={(e) => cambiar(i, 'salida', e.target.value.trim())} /></td>
                       <td className="num">{normal ? (h === null ? (f.salida ? <span className="mal-txt">Revisa</span> : '') : h) : '—'}{todoExtra && h ? <div className="seg-h" title="Todo el tiempo se paga como extra">todo extra</div> : null}{industrial && (hs === null ? <div className="mal-txt seg-h">2ª ?</div> : hs ? <div className="seg-h" title="Horas de la segunda jornada">+{hs}</div> : null)}{tarde > M.TOLERANCIA_LLEGADA_TARDE_MIN && <div className="tarde" title={`Llegó ${tarde} minutos tarde`}>{tarde}′ tarde</div>}</td>
