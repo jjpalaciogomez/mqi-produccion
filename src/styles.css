@@ -995,3 +995,15 @@ fieldset:disabled .tabla-jornada input, fieldset:disabled .tabla-jornada select 
 .cot-areas-tabs .cot-agregar-area { margin: 0; }
 .cot-areas-tabs .cot-agregar-area select { padding: 5px 8px; font-size: 13px; }
 
+
+/* Buscador de las listas desplegables (buscaSelect.js) */
+.bs-caja { position: fixed; z-index: 3000; display: flex; flex-direction: column; background: #fff; border: 1px solid #c9d1dc; border-radius: 8px; box-shadow: 0 10px 28px rgba(0,0,0,.22); overflow: hidden; font-size: 13.5px; color: #1f2937; }
+.bs-input { margin: 6px; padding: 6px 8px; border: 1px solid #c9d1dc; border-radius: 6px; font-size: 13.5px; outline: none; }
+.bs-input:focus { border-color: var(--azul); }
+.bs-lista { overflow-y: auto; padding: 0 4px 6px; }
+.bs-op { padding: 5px 8px; border-radius: 5px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bs-op.bs-actual { font-weight: 600; }
+.bs-op.bs-sel, .bs-op:hover { background: #e8f0fc; }
+.bs-op.bs-off { color: #9ca3af; cursor: default; background: none; }
+.bs-grupo { padding: 6px 8px 2px; font-size: 11.5px; font-weight: 700; color: #6b7280; text-transform: uppercase; }
+.bs-vacio { padding: 8px; color: #6b7280; }

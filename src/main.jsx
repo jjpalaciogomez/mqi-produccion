@@ -2,8 +2,10 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App.jsx'
 import './styles.css'
+import { activarBusquedaEnListas } from './buscaSelect.js'
 
 createRoot(document.getElementById('root')).render(<StrictMode><App /></StrictMode>)
+activarBusquedaEnListas()
 
 // ----- Actualización automática -----
 // Cada 2 minutos revisa si hay una versión nueva publicada. Si nadie está escribiendo,
