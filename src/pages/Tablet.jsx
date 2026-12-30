@@ -5,7 +5,7 @@ import { Aviso, Modal, fmtFecha, fmtMin, fmtNum } from '../ui.jsx'
 import { BotonAyuda } from '../ayuda.jsx'
 import { DIF_NOMBRE, calcMaquina, textoMedidas, unidadProc } from '../estandar.js'
 import { BarraFechas, hoyCO, lunesDe, sumarDias, useProgramacion } from './Programacion.jsx'
-import { jornadaMin } from '../planificador.js'
+import { jornadaMin, APOYO } from '../planificador.js'
 import { DocsTablet } from './diseno/OrdenesOP.jsx'
 import PedirMateriales from './op/MaterialesTablet.jsx'
 
@@ -17,7 +17,7 @@ const jornadaHoy = () => jornadaMin(hoyCO()) // festivos y fines de semana: 0
 
 export default function Tablet({ perfil }) {
   const area = perfil.area
-  const areas = area ? [...new Set([area, 'PINTURA', 'INSTALACION'])] : null
+  const areas = area ? [area] : null // cada tablet ve solo su área
   const [tareas, setTareas] = useState(null)
   const [personas, setPersonas] = useState([])
   const [motivos, setMotivos] = useState([])
@@ -37,7 +37,8 @@ export default function Tablet({ perfil }) {
         .in('op_estado', ['borrador', 'en_planta']).neq('area', 'TERCEROS').order('paso').order('creado')
       if (areas) c = c.in('area', areas)
       let cp = sb.from('personas').select(PERSONA_COLS).eq('activo', true).eq('rol', 'operario').order('nombre')
-      if (areas) cp = cp.in('area', areas)
+      // La tablet de Pintura muestra también a Metal, que es quien pinta mientras Pintura no tenga operarios
+      if (areas) cp = cp.in('area', [...areas, ...areas.map((a) => APOYO[a]).filter(Boolean)])
       let cpr = sb.from('programacion').select('orden_id, area, hora_inicio, hora_fin, personas, nota').eq('fecha', hoyCO()).order('hora_inicio')
       if (areas) cpr = cpr.in('area', areas)
       const [t, p, m, mq, pr] = await Promise.all([q(c), q(cp), q(sb.from('motivos_paro').select('*').eq('activo', true).order('codigo')),
